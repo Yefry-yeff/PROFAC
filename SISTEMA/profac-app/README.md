@@ -68,6 +68,23 @@ roles 1 y 5); la de Apoyo no se asigna a nadie. `/producto/detalle/{id}` sigue
 abierto porque se enlaza desde cotizaciones y facturacion; sin opciones se ve en
 solo lectura.
 
+### Permisos del listado de facturas
+
+En Roles o Usuarios > Editar > Permisos, desplegar las opciones de **Listado
+Facturas**. Se pueden asignar por separado **Ver facturas de todos los
+usuarios**, **Imprimir facturas** y **Anular facturas**. Sin ver todas, el
+alcance se limita a facturas donde el usuario es vendedor, facturador o gestor
+de entrega; imprimir y anular respetan ese mismo alcance. Los listados y sus
+exportaciones conservan sus filtros y limites de fecha existentes. El detalle
+y las rutas de impresion verifican el alcance en el servidor.
+
+La migracion `2026_11_28_000002_add_opciones_listado_facturas.php` asigna
+inicialmente ver todas y anular a los roles 1, 3, 5 y 16, e imprimir a todos los
+roles existentes, en consonancia con el acceso anterior. Luego pueden
+concederse o revocarse independientemente, incluso para usuarios especificos.
+Aplicar esta migracion especifica antes de desplegar los cambios: sin las
+opciones los nuevos controles deniegan el acceso.
+
 ### Rendimiento del Reporte Expo
 
 La tabla de ofertas y el detalle de productos para Excel resuelven el

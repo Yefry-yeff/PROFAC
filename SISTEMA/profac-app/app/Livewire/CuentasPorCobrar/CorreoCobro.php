@@ -105,7 +105,7 @@ class CorreoCobro extends Component
         }
         $factura = DB::table('factura')->where('id', $this->facturaDetalleId)->first();
         abort_unless($factura, 404);
-        if (!$admin) {
+        if (!app(\App\Services\PermisosListadoFacturas::class)->verTodas()) {
             abort_unless(in_array(auth()->id(), [(int) $factura->vendedor, (int) $factura->users_id, (int) $factura->gestor_entrega], true), 403);
         }
         $saldo = app(SaldoCobro::class)->pendientes()->where('f.id', $factura->id)->first();

@@ -33,7 +33,7 @@ class ListadoFacturasVendedorUnificado extends Component
 
     public function render()
     {
-        $esVendedor = !in_array(Auth::user()->rol_id, self::ADMIN_ROLES);
+        $esVendedor = !app(\App\Services\PermisosListadoFacturas::class)->verTodas();
 
         return view('livewire.ventas.listado-facturas-unificado', [
             'tipoVenta'  => $this->tipoVenta,

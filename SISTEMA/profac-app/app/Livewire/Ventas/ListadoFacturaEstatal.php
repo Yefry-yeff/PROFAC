@@ -51,7 +51,7 @@ class ListadoFacturaEstatal extends Component
             elseif ($filtroDesde)  { $whereFilters .= " AND DATE(factura.created_at) >= ? "; $bindings[] = $filtroDesde; }
             elseif ($filtroHasta)  { $whereFilters .= " AND DATE(factura.created_at) <= ? "; $bindings[] = $filtroHasta; }
 
-            $esAdmin = in_array((int) Auth::user()->rol_id, self::ADMIN_ROLES, true);
+            $esAdmin = app(\App\Services\PermisosListadoFacturas::class)->verTodas();
 
             if ($esAdmin) {
                 $listaFacturas = DB::SELECT("
@@ -127,12 +127,13 @@ class ListadoFacturaEstatal extends Component
                 ", $bindings);
             }
 
-            $puedeAnular = in_array((int) Auth::user()->rol_id, self::ADMIN_ROLES, true);
+            $puedeAnular = app(\App\Services\PermisosListadoFacturas::class)->anular();
+            $puedeImprimir = app(\App\Services\PermisosListadoFacturas::class)->imprimir();
             $saldosCorreo = app(\App\Services\SaldoCobro::class)->pendientes()
                 ->whereIn('f.id', collect($listaFacturas)->pluck('id'))->pluck('saldo', 'f.id');
 
             return Datatables::of($listaFacturas)
-            ->addColumn('opciones', function ($listaFacturas) use ($puedeAnular, $saldosCorreo) {
+            ->addColumn('opciones', function ($listaFacturas) use ($puedeAnular, $puedeImprimir, $saldosCorreo) {
                 $opcionAnular = $puedeAnular
                     ? '<li><a class="dropdown-item" onclick="anularVentaConfirmar('.$listaFacturas->id.')" > <i class="fa-solid fa-ban text-danger"></i> Anular Factura </a></li>'
                     : '';
@@ -149,9 +150,7 @@ class ListadoFacturaEstatal extends Component
                                 <a class="dropdown-item" href="/detalle/venta/'.$listaFacturas->id.'" > <i class="fa-solid fa-arrows-to-eye text-info"></i> Detalle de venta </a>
                             </li>
 
-                            <li>
-                            <a class="dropdown-item" target="_blank"  href="/factura/cooporativo/'.$listaFacturas->id.'"> <i class="fa-solid fa-print text-info"></i> Imprimir Factura </a>
-                            </li>
+                            '.($puedeImprimir ? '<li><a class="dropdown-item" target="_blank" href="/factura/cooporativo/'.$listaFacturas->id.'"><i class="fa-solid fa-print text-info"></i> Imprimir Factura</a></li>' : '').'
 
 
 
@@ -171,17 +170,10 @@ class ListadoFacturaEstatal extends Component
                             </li>
 
 
-                            <li>
-                            <a class="dropdown-item" target="_blank"  href="/factura/cooporativo/'.$listaFacturas->id.'"> <i class="fa-solid fa-print text-info"></i> Imprimir Factura Original </a>
-                            </li>
-
-                            <li>
-                            <a class="dropdown-item" target="_blank"  href="/factura/cooporativoCopia/'.$listaFacturas->id.'"> <i class="fa-solid fa-print text-info"></i> Imprimir Factura Copia </a>
-                            </li>
-
-                            <li>
-                            <a class="dropdown-item" target="_blank"  href="/facturaCoor/actaRec/'.$listaFacturas->id.'"> <i class="fa-solid fa-print text-info"></i> Imprimir Acta de Recepción </a>
-                            </li>
+                            '.($puedeImprimir ? '
+                            <li><a class="dropdown-item" target="_blank" href="/factura/cooporativo/'.$listaFacturas->id.'"><i class="fa-solid fa-print text-info"></i> Imprimir Factura Original</a></li>
+                            <li><a class="dropdown-item" target="_blank" href="/factura/cooporativoCopia/'.$listaFacturas->id.'"><i class="fa-solid fa-print text-info"></i> Imprimir Factura Copia</a></li>
+                            <li><a class="dropdown-item" target="_blank" href="/facturaCoor/actaRec/'.$listaFacturas->id.'"><i class="fa-solid fa-print text-info"></i> Imprimir Acta de Recepción</a></li>' : '').'
 
 
                              <li>
@@ -272,7 +264,7 @@ class ListadoFacturaEstatal extends Component
                 'vendedor.name as vendedor', 'facturador.name as facturador',
             ]);
 
-        if (!in_array((int) Auth::user()->rol_id, self::ADMIN_ROLES, true)) {
+        if (!app(\App\Services\PermisosListadoFacturas::class)->verTodas()) {
             $query->where(function ($actor) {
                 $actor->where('f.vendedor', Auth::id())
                     ->orWhere('f.users_id', Auth::id())
@@ -329,7 +321,8 @@ class ListadoFacturaEstatal extends Component
     }
 
     public function anularVentaRegistro(Request $request){
-        if (!in_array((int) Auth::user()->rol_id, self::ADMIN_ROLES, true)) {
+        $permisos = app(\App\Services\PermisosListadoFacturas::class);
+        if (!$permisos->anular()) {
             return response()->json([
                 "text" => "No autorizado para anular facturas estatales.",
                 "icon" => "warning",
@@ -343,6 +336,7 @@ class ListadoFacturaEstatal extends Component
         ], [
             'motivo.required' => 'Debe indicar el motivo de anulación.',
         ]);
+        $permisos->autorizarFactura((int) $datos['idFactura']);
 
         $arrayLog = [];
         try {

@@ -64,8 +64,10 @@ class LitsadoFacturasVendedor extends Component
 
             $saldosCorreo = app(\App\Services\SaldoCobro::class)->pendientes()
                 ->whereIn('f.id', collect($listaFacturas)->pluck('id'))->pluck('saldo', 'f.id');
+            $puedeImprimir = app(\App\Services\PermisosListadoFacturas::class)->imprimir();
+            $puedeAnular = app(\App\Services\PermisosListadoFacturas::class)->anular();
             return Datatables::of($listaFacturas)
-            ->addColumn('opciones', function ($listaFacturas) use ($saldosCorreo) {
+            ->addColumn('opciones', function ($listaFacturas) use ($saldosCorreo, $puedeImprimir, $puedeAnular) {
 
                 if($listaFacturas->estado_venta_id==2){
                     return
@@ -79,9 +81,7 @@ class LitsadoFacturasVendedor extends Component
                                 <a class="dropdown-item" href="/detalle/venta/'.$listaFacturas->id.'" > <i class="fa-solid fa-arrows-to-eye text-info"></i> Detalle de venta </a>
                             </li>
 
-                            <li>
-                            <a class="dropdown-item" target="_blank"  href="/factura/cooporativo/'.$listaFacturas->id.'"> <i class="fa-solid fa-print text-info"></i> Imprimir Factura </a>
-                            </li>
+                            '.($puedeImprimir ? '<li><a class="dropdown-item" target="_blank" href="/factura/cooporativo/'.$listaFacturas->id.'"><i class="fa-solid fa-print text-info"></i> Imprimir Factura</a></li>' : '').'
 
 
 
@@ -102,11 +102,10 @@ class LitsadoFacturasVendedor extends Component
 
 
 
-                            <li>
-                            <a class="dropdown-item" target="_blank"  href="/factura/cooporativo/'.$listaFacturas->id.'"> <i class="fa-solid fa-print text-info"></i> Imprimir Factura </a>
-                            </li>
+                            '.($puedeImprimir ? '<li><a class="dropdown-item" target="_blank" href="/factura/cooporativo/'.$listaFacturas->id.'"><i class="fa-solid fa-print text-info"></i> Imprimir Factura</a></li>' : '').'
 
                             '.app(\App\Services\SaldoCobro::class)->opcionFactura((int) $listaFacturas->id, $saldosCorreo->has($listaFacturas->id)).'
+                            '.($puedeAnular ? '<li><a class="dropdown-item" onclick="anularVentaConfirmar('.$listaFacturas->id.')"><i class="fa-solid fa-ban text-danger"></i> Anular Factura</a></li>' : '').'
                         </ul>
                     </div>';
                 }

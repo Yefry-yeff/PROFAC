@@ -839,21 +839,21 @@ Route::middleware(['auth:sanctum', 'verified', 'check.password.change'])->group(
     Route::post('/flujo/factura/confirmar', [FacturacionCorporativa::class, 'confirmarFacturaFlujo']);
     Route::post('/expo/liquidacion/confirmar', [FacturacionCorporativa::class, 'confirmarLiquidacionExpo']);
     Route::get('/ventas/corporativo/vendedores', [FacturacionCorporativa::class, 'listadoVendedores']);
-    Route::get('/detalle/venta/{id}', DetalleVenta::class);
-    Route::get('/detalle/venta/vendedor/{id}', DetalleVentaVendedor::class);
-    Route::get('/lista/productos/factura/{id}', [DetalleVenta::class, 'listarProductosFactura']);
-    Route::get('/factura/detalle-productos-escala/{id}', [DetalleVenta::class, 'detalleProductosEscala']);
-    Route::get('/lista/ubicacion/producto/{id}', [DetalleVenta::class, 'ubicacionProductos']);
-    Route::get('/lista/pagos/venta/{id}', [DetalleVenta::class, 'pagosVenta']);
+    Route::get('/detalle/venta/{id}', DetalleVenta::class)->middleware(\App\Http\Middleware\PermisoVerFactura::class);
+    Route::get('/detalle/venta/vendedor/{id}', DetalleVentaVendedor::class)->middleware(\App\Http\Middleware\PermisoVerFactura::class);
+    Route::get('/lista/productos/factura/{id}', [DetalleVenta::class, 'listarProductosFactura'])->middleware(\App\Http\Middleware\PermisoVerFactura::class);
+    Route::get('/factura/detalle-productos-escala/{id}', [DetalleVenta::class, 'detalleProductosEscala'])->middleware(\App\Http\Middleware\PermisoVerFactura::class);
+    Route::get('/lista/ubicacion/producto/{id}', [DetalleVenta::class, 'ubicacionProductos'])->middleware(\App\Http\Middleware\PermisoVerFactura::class);
+    Route::get('/lista/pagos/venta/{id}', [DetalleVenta::class, 'pagosVenta'])->middleware(\App\Http\Middleware\PermisoVerFactura::class);
     Route::get('/venta/cobro/{id}', Cobros::class);
     Route::post('/venta/registro/cobro', [Cobros::class, 'registrarPago']);
     Route::get('/venta/litsado/pagos/{id}', [Cobros::class, 'listarPagos']);
     Route::post('/venta/datos/compra', [Cobros::class, 'DatosCompra']);
     Route::post('/venta/cobro/eliminar', [Cobros::class, 'eliminarPago']);
-    Route::get('/factura/cooporativo/{idFactura}', [FacturacionCorporativa::class, 'imprimirFacturaCoorporativa']);
-    Route::get('/estatal/factura/{idFactura}', [FacturacionCorporativa::class, 'imprimirFacturaCoorporativa']);
-    Route::get('/factura/cooporativoCopia/{idFactura}', [FacturacionCorporativa::class, 'imprimirFacturaCoorporativaCopia']);
-    Route::get('/facturaCoor/actaRec/{idFactura}', [FacturacionCorporativa::class, 'imprimirActaCoorporativa']);
+    Route::get('/factura/cooporativo/{idFactura}', [FacturacionCorporativa::class, 'imprimirFacturaCoorporativa'])->middleware(\App\Http\Middleware\PermisoImprimirFactura::class);
+    Route::get('/estatal/factura/{idFactura}', [FacturacionCorporativa::class, 'imprimirFacturaCoorporativa'])->middleware(\App\Http\Middleware\PermisoImprimirFactura::class);
+    Route::get('/factura/cooporativoCopia/{idFactura}', [FacturacionCorporativa::class, 'imprimirFacturaCoorporativaCopia'])->middleware(\App\Http\Middleware\PermisoImprimirFactura::class);
+    Route::get('/facturaCoor/actaRec/{idFactura}', [FacturacionCorporativa::class, 'imprimirActaCoorporativa'])->middleware(\App\Http\Middleware\PermisoImprimirFactura::class);
 
 
     Route::get('/ventas/Configuracion', Configuracion::class);
@@ -910,9 +910,9 @@ Route::middleware(['auth:sanctum', 'verified', 'check.password.change'])->group(
     Route::post('/exonerado/venta/guardar', [VentasExoneradas::class, 'guardarVenta']);
     Route::get('/exonerado/ventas/lista', ListadoFacturasUnificado::class)->defaults('tipo', 'exonerado');
     Route::get('/exonerado/listas/facturas', [ListadoFacturasExonerads::class, 'listarFacturas']);
-    Route::get('/exonerado/factura/{id}', [VentasExoneradas::class, 'imprimirFacturaExonerada']);
-    Route::get('/exonerado/facturaCopia/{id}', [VentasExoneradas::class, 'imprimirFacturaExoneradaCopia']);
-    Route::get('/exonerado/actaRec/{id}', [VentasExoneradas::class, 'imprimirActarepExonerada']);
+    Route::get('/exonerado/factura/{id}', [VentasExoneradas::class, 'imprimirFacturaExonerada'])->middleware(\App\Http\Middleware\PermisoImprimirFactura::class);
+    Route::get('/exonerado/facturaCopia/{id}', [VentasExoneradas::class, 'imprimirFacturaExoneradaCopia'])->middleware(\App\Http\Middleware\PermisoImprimirFactura::class);
+    Route::get('/exonerado/actaRec/{id}', [VentasExoneradas::class, 'imprimirActarepExonerada'])->middleware(\App\Http\Middleware\PermisoImprimirFactura::class);
 
     Route::get('/exonerado/listar/codigos', [VentasExoneradas::class, 'obtenerCodigoExoneracion']);
 

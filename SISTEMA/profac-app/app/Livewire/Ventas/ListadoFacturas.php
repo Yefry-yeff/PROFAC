@@ -48,7 +48,7 @@ class ListadoFacturas extends Component
             elseif ($filtroDesde)  { $whereFilters .= " AND DATE(factura.created_at) >= ? "; $bindings[] = $filtroDesde; }
             elseif ($filtroHasta)  { $whereFilters .= " AND DATE(factura.created_at) <= ? "; $bindings[] = $filtroHasta; }
 
-            if(Auth::user()->rol_id  == '1' || Auth::user()->rol_id  == '5' || Auth::user()->rol_id == '3' || Auth::user()->rol_id == '16'){
+            if (app(\App\Services\PermisosListadoFacturas::class)->verTodas()) {
 
             $listaFacturas = DB::SELECT("
             select
@@ -133,12 +133,13 @@ class ListadoFacturas extends Component
 
 
 
-            $puedeAnular = in_array((int) Auth::user()->rol_id, self::ADMIN_ROLES, true);
+            $puedeAnular = app(\App\Services\PermisosListadoFacturas::class)->anular();
+            $puedeImprimir = app(\App\Services\PermisosListadoFacturas::class)->imprimir();
             $saldosCorreo = app(\App\Services\SaldoCobro::class)->pendientes()
                 ->whereIn('f.id', collect($listaFacturas)->pluck('id'))->pluck('saldo', 'f.id');
 
             return Datatables::of($listaFacturas)
-            ->addColumn('opciones', function ($listaFacturas) use ($puedeAnular, $saldosCorreo) {
+            ->addColumn('opciones', function ($listaFacturas) use ($puedeAnular, $puedeImprimir, $saldosCorreo) {
 
                 $opcionAnular = $puedeAnular
                     ? '<li><a class="dropdown-item" onclick="anularVentaConfirmar('.$listaFacturas->id.')" > <i class="fa-solid fa-ban text-danger"></i> Anular Factura </a></li>'
@@ -156,18 +157,10 @@ class ListadoFacturas extends Component
                                 <a class="dropdown-item" href="/detalle/venta/'.$listaFacturas->id.'" > <i class="fa-solid fa-arrows-to-eye text-info"></i> Detalle de venta </a>
                             </li>
 
-                            <li>
-                            <a class="dropdown-item" target="_blank"  href="/factura/cooporativo/'.$listaFacturas->id.'"> <i class="fa-solid fa-print text-info"></i> Imprimir Factura Original</a>
-                            </li>
-
-                            <li>
-                            <a class="dropdown-item" target="_blank"  href="/factura/cooporativoCopia/'.$listaFacturas->id.'"> <i class="fa-solid fa-print text-info"></i> Imprimir Factura Copia </a>
-                            </li>
-
-
-                            <li>
-                            <a class="dropdown-item" target="_blank"  href="/facturaCoor/actaRec/'.$listaFacturas->id.'"> <i class="fa-solid fa-print text-info"></i> Imprimir Acta de Recepción </a>
-                            </li>
+                            '.($puedeImprimir ? '
+                            <li><a class="dropdown-item" target="_blank" href="/factura/cooporativo/'.$listaFacturas->id.'"><i class="fa-solid fa-print text-info"></i> Imprimir Factura Original</a></li>
+                            <li><a class="dropdown-item" target="_blank" href="/factura/cooporativoCopia/'.$listaFacturas->id.'"><i class="fa-solid fa-print text-info"></i> Imprimir Factura Copia</a></li>
+                            <li><a class="dropdown-item" target="_blank" href="/facturaCoor/actaRec/'.$listaFacturas->id.'"><i class="fa-solid fa-print text-info"></i> Imprimir Acta de Recepción</a></li>' : '').'
 
 
                             <li>
@@ -241,9 +234,6 @@ class ListadoFacturas extends Component
             $tipoLabels    = ['corporativo' => 'Clientes B', 'estatal' => 'Clientes A', 'exonerado' => 'Exoneradas', 'todos' => 'Todas'];
             $tipoLabel     = $tipoLabels[$tipo] ?? 'Todas';
 
-            $adminRoles = [1, 3, 5, 16];
-            $esAdmin    = in_array((int) Auth::user()->rol_id, $adminRoles);
-
             $query = DB::table('factura as f')
                 ->join('cliente as c',          'c.id',   '=', 'f.cliente_id')
                 ->join('tipo_pago_venta as tpv', 'tpv.id', '=', 'f.tipo_pago_id')
@@ -272,13 +262,7 @@ class ListadoFacturas extends Component
                 ->where('f.estado_venta_id',  '<>', 2)
                 ->whereIn('f.tipo_venta_id', $tipoVentaIds);
 
-            if (!$esAdmin) {
-                $query->where(function ($actor) {
-                    $actor->where('f.vendedor', Auth::id())
-                        ->orWhere('f.users_id', Auth::id())
-                        ->orWhere('f.gestor_entrega', Auth::id());
-                });
-            }
+            app(\App\Services\PermisosListadoFacturas::class)->limitarConsulta($query, 'f');
             if ($filtroCai)     { $query->where('f.cai',           'LIKE', "%{$filtroCai}%"); }
             if ($filtroCliente) { $query->where('f.nombre_cliente','LIKE', "%{$filtroCliente}%"); }
             if ($filtroVendedor){ $query->where('u.name',          'LIKE', "%{$filtroVendedor}%"); }
@@ -324,8 +308,9 @@ class ListadoFacturas extends Component
             $filtroDesde      = trim(request()->input('filtroDesde', ''));
             $filtroHasta      = trim(request()->input('filtroHasta', ''));
 
-            $adminRoles = [1, 3, 5, 16];
-            $esAdmin    = in_array((int) Auth::user()->rol_id, $adminRoles);
+            $permisos = app(\App\Services\PermisosListadoFacturas::class);
+            $puedeAnular = $permisos->anular();
+            $puedeImprimir = $permisos->imprimir();
 
             $query = DB::table('factura as f')
                 ->join('cliente as c',          'c.id',   '=', 'f.cliente_id')
@@ -349,6 +334,7 @@ class ListadoFacturas extends Component
                     DB::raw('FORMAT(CASE WHEN f.tipo_venta_id=3 THEN f.sub_total ELSE f.total END,2) AS total'),
                     'f.credito',
                     DB::raw('u.name                                                                  AS vendedor'),
+                    DB::raw('u.name                                                                  AS creado_por'),
                     DB::raw('(SELECT name FROM users u2 WHERE u2.id = f.users_id LIMIT 1)            AS facturador'),
                     // Pre-calculado: evita 1 query por fila en addColumn
                     DB::raw('COALESCE((SELECT ap.saldo FROM aplicacion_pagos ap WHERE ap.estado=1 AND ap.factura_id=f.id LIMIT 1), -1) AS saldo_cobro'),
@@ -361,13 +347,7 @@ class ListadoFacturas extends Component
                 ->where('f.estado_venta_id',  '<>', 2)
                 ->whereIn('f.tipo_venta_id', [1, 2, 3]);
 
-            if (!$esAdmin) {
-                $query->where(function ($actor) {
-                    $actor->where('f.vendedor', Auth::id())
-                        ->orWhere('f.users_id', Auth::id())
-                        ->orWhere('f.gestor_entrega', Auth::id());
-                });
-            }
+            $permisos->limitarConsulta($query, 'f');
 
             if ($filtroCai)     { $query->where('f.cai',           'LIKE', "%{$filtroCai}%"); }
             if ($filtroCliente) { $query->where('f.nombre_cliente', 'LIKE', "%{$filtroCliente}%"); }
@@ -393,9 +373,9 @@ class ListadoFacturas extends Component
                 ->filterColumn('vendedor', function ($q, $keyword) {
                     $q->where('u.name', 'LIKE', "%{$keyword}%");
                 })
-                ->addColumn('opciones', function ($row) use ($esAdmin) {
+                ->addColumn('opciones', function ($row) use ($puedeAnular, $puedeImprimir) {
                     $pendienteCorreo = (int) $row->pendiente_correo === 1;
-                    $opcionAnular = $esAdmin
+                    $opcionAnular = $puedeAnular
                         ? '<li><a class="dropdown-item" onclick="anularVentaConfirmar('.$row->id.')"><i class="fa-solid fa-ban text-danger"></i> Anular Factura</a></li>'
                         : '';
 
@@ -403,9 +383,10 @@ class ListadoFacturas extends Component
                         <button data-toggle="dropdown" class="btn btn-warning dropdown-toggle">Ver más</button>
                         <ul class="dropdown-menu">
                             <li><a class="dropdown-item" href="/detalle/venta/'.$row->id.'"><i class="fa-solid fa-arrows-to-eye text-info"></i> Detalle de venta</a></li>
+                            '.($puedeImprimir ? '
                             <li><a class="dropdown-item" target="_blank" href="/factura/cooporativo/'.$row->id.'"><i class="fa-solid fa-print text-info"></i> Imprimir Factura Original</a></li>
                             <li><a class="dropdown-item" target="_blank" href="/factura/cooporativoCopia/'.$row->id.'"><i class="fa-solid fa-print text-info"></i> Imprimir Factura Copia</a></li>
-                            <li><a class="dropdown-item" target="_blank" href="/facturaCoor/actaRec/'.$row->id.'"><i class="fa-solid fa-print text-info"></i> Imprimir Acta de Recepción</a></li>
+                            <li><a class="dropdown-item" target="_blank" href="/facturaCoor/actaRec/'.$row->id.'"><i class="fa-solid fa-print text-info"></i> Imprimir Acta de Recepción</a></li>' : '').'
                             <li><a class="dropdown-item" href="/crear/vale/'.$row->id.'"><i class="fa-solid fa-calendar-days text-success"></i> Agendar Entrega</a></li>
                             '.app(\App\Services\SaldoCobro::class)->opcionFactura((int) $row->id, $pendienteCorreo).'
                             '.$opcionAnular.'
@@ -426,7 +407,8 @@ class ListadoFacturas extends Component
     }
 
     public function anularVentaRegistro(Request $request){
-        if (!in_array((int) Auth::user()->rol_id, self::ADMIN_ROLES, true)) {
+        $permisos = app(\App\Services\PermisosListadoFacturas::class);
+        if (!$permisos->anular()) {
             return response()->json([
                 "text" => "No autorizado para anular facturas.",
                 "icon" => "warning",
@@ -440,6 +422,7 @@ class ListadoFacturas extends Component
         ], [
             'motivo.required' => 'Debe indicar el motivo de anulación.',
         ]);
+        $permisos->autorizarFactura((int) $datos['idFactura']);
 
         $arrayLog = [];
         try {

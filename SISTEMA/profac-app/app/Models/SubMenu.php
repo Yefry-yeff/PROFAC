@@ -16,6 +16,11 @@ class SubMenu extends Model
     /** Opción de Ventas: ver los flujos de todos los usuarios. */
     public const OPCION_VER_TODOS_FLUJOS = 'flujo/ventas/opcion/ver-todos-flujos';
 
+    public const URL_LISTADO_FACTURAS = 'facturas/estatal';
+    public const OPCION_FACTURAS_VER_TODAS = 'facturas/estatal/opcion/ver-todas';
+    public const OPCION_FACTURAS_IMPRIMIR = 'facturas/estatal/opcion/imprimir';
+    public const OPCION_FACTURAS_ANULAR = 'facturas/estatal/opcion/anular';
+
     public const URL_EXPO_LISTA_ASISTENCIA = 'expo/lista_de_asistencia';
     public const OPCION_EXPO_EDITAR_DESCUENTOS_CERRADA = self::URL_EXPO_LISTA_ASISTENCIA . '/opcion/editar-descuentos-cerrada';
 
