@@ -19,7 +19,7 @@ class ListadoFacturasUnificado extends Component
         // Leer de route defaults si no viene como parámetro de URL
         $tipo = $tipo ?? request()->route()->defaults['tipo'] ?? 'corporativo';
         $this->tipoVenta = $tipo;
-        $this->esVendedor = !app(\App\Services\PermisosListadoFacturas::class)->verTodas();
+        $this->esVendedor = !in_array(Auth::user()->rol_id, self::ADMIN_ROLES);
 
         switch ($tipo) {
             case 'corporativo':

@@ -50,17 +50,6 @@ class DevolverSeccionAnuladaTest extends TestCase
         $user->forceFill(['id' => 7, 'rol_id' => 1]);
         $this->actingAs($user);
 
-        Schema::create('sub_menu', function (Blueprint $t) { $t->id(); $t->string('url'); $t->integer('estado_id'); });
-        Schema::create('usuario_submenu', function (Blueprint $t) { $t->integer('usuario_id'); $t->integer('sub_menu_id'); $t->boolean('permitido'); });
-        DB::table('sub_menu')->insert([
-            ['id' => 1, 'url' => \App\Models\SubMenu::OPCION_FACTURAS_ANULAR, 'estado_id' => 1],
-            ['id' => 2, 'url' => \App\Models\SubMenu::OPCION_FACTURAS_VER_TODAS, 'estado_id' => 1],
-        ]);
-        DB::table('usuario_submenu')->insert([
-            ['usuario_id' => 7, 'sub_menu_id' => 1, 'permitido' => true],
-            ['usuario_id' => 7, 'sub_menu_id' => 2, 'permitido' => true],
-        ]);
-
         Schema::create('flujo', function (Blueprint $t) {
             $t->id(); $t->integer('tipo_tramite_id'); $t->integer('updated_by')->nullable(); $t->timestamps();
         });

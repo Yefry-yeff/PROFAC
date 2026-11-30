@@ -50,16 +50,6 @@ class MotivoAnulacionFacturaTest extends TestCase
         } else {
             DB::connection()->getPdo()->sqliteCreateFunction('DATE_FORMAT', fn ($date, $format) => substr($date ?? '', 0, 7) . '-01', 2);
         }
-        Schema::create('sub_menu', function (Blueprint $t) { $t->id(); $t->string('url'); $t->integer('estado_id'); });
-        Schema::create('usuario_submenu', function (Blueprint $t) { $t->integer('usuario_id'); $t->integer('sub_menu_id'); $t->boolean('permitido'); });
-        DB::table('sub_menu')->insert([
-            ['id' => 1, 'url' => \App\Models\SubMenu::OPCION_FACTURAS_ANULAR, 'estado_id' => 1],
-            ['id' => 2, 'url' => \App\Models\SubMenu::OPCION_FACTURAS_VER_TODAS, 'estado_id' => 1],
-        ]);
-        DB::table('usuario_submenu')->insert([
-            ['usuario_id' => 7, 'sub_menu_id' => 1, 'permitido' => true],
-            ['usuario_id' => 7, 'sub_menu_id' => 2, 'permitido' => true],
-        ]);
         Schema::create('factura', function (Blueprint $t) {
             $t->id(); $t->string('cai')->default('000-001-01-00000001');
             $t->integer('estado_venta_id'); $t->integer('cliente_id');

@@ -48,7 +48,7 @@ class ListadoFacturasExonerads extends Component
             elseif ($filtroDesde)  { $whereFilters .= " AND DATE(factura.created_at) >= ? "; $bindings[] = $filtroDesde; }
             elseif ($filtroHasta)  { $whereFilters .= " AND DATE(factura.created_at) <= ? "; $bindings[] = $filtroHasta; }
 
-            if (app(\App\Services\PermisosListadoFacturas::class)->verTodas()) {
+            if (in_array((int) Auth::user()->rol_id, self::ADMIN_ROLES, true)) {
                 $listaFacturas = DB::SELECT("
                 select
                     factura.id as id,
@@ -125,13 +125,12 @@ class ListadoFacturasExonerads extends Component
 
 
 
-            $puedeAnular = app(\App\Services\PermisosListadoFacturas::class)->anular();
-            $puedeImprimir = app(\App\Services\PermisosListadoFacturas::class)->imprimir();
+            $puedeAnular = in_array((int) Auth::user()->rol_id, self::ADMIN_ROLES, true);
             $saldosCorreo = app(\App\Services\SaldoCobro::class)->pendientes()
                 ->whereIn('f.id', collect($listaFacturas)->pluck('id'))->pluck('saldo', 'f.id');
 
             return Datatables::of($listaFacturas)
-            ->addColumn('opciones', function ($listaFacturas) use ($puedeAnular, $puedeImprimir, $saldosCorreo) {
+            ->addColumn('opciones', function ($listaFacturas) use ($puedeAnular, $saldosCorreo) {
 
                 $opcionAnular = $puedeAnular
                     ? '<li><a class="dropdown-item"  onclick="anularVentaConfirmar('.$listaFacturas->id.')" > <i class="fa-solid fa-ban text-danger"></i> Anular Factura </a></li>'
@@ -148,10 +147,17 @@ class ListadoFacturasExonerads extends Component
                             <li>
                                 <a class="dropdown-item" href="/detalle/venta/'.$listaFacturas->id.'" > <i class="fa-solid fa-arrows-to-eye text-info"></i> Detalle de venta </a>
                             </li>
-                            '.($puedeImprimir ? '
-                            <li><a class="dropdown-item" target="_blank" href="/factura/cooporativo/'.$listaFacturas->id.'"><i class="fa-solid fa-print text-info"></i> Imprimir Factura Original</a></li>
-                            <li><a class="dropdown-item" target="_blank" href="/factura/cooporativoCopia/'.$listaFacturas->id.'"><i class="fa-solid fa-print text-info"></i> Imprimir Factura Copia</a></li>
-                            <li><a class="dropdown-item" target="_blank" href="/facturaCoor/actaRec/'.$listaFacturas->id.'"><i class="fa-solid fa-print text-info"></i> Imprimir Acta de Recepción</a></li>' : '').'
+                            <li>
+                            <a class="dropdown-item" target="_blank"  href="/factura/cooporativo/'.$listaFacturas->id.'"> <i class="fa-solid fa-print text-info"></i> Imprimir Factura Original </a>
+                            </li>
+
+                            <li>
+                            <a class="dropdown-item" target="_blank"  href="/factura/cooporativoCopia/'.$listaFacturas->id.'"> <i class="fa-solid fa-print text-info"></i> Imprimir Factura Copia </a>
+                            </li>
+
+                            <li>
+                            <a class="dropdown-item" target="_blank"  href="/facturaCoor/actaRec/'.$listaFacturas->id.'"> <i class="fa-solid fa-print text-info"></i> Imprimir Acta de Recepción </a>
+                            </li>
 
                         </ul>
                     </div>';
@@ -167,10 +173,17 @@ class ListadoFacturasExonerads extends Component
                                 <a class="dropdown-item" href="/detalle/venta/'.$listaFacturas->id.'" > <i class="fa-solid fa-arrows-to-eye text-info"></i> Detalle de venta </a>
                             </li>
 
-                            '.($puedeImprimir ? '
-                            <li><a class="dropdown-item" target="_blank" href="/exonerado/factura/'.$listaFacturas->id.'"><i class="fa-solid fa-print text-info"></i> Imprimir Factura Original</a></li>
-                            <li><a class="dropdown-item" target="_blank" href="/exonerado/facturaCopia/'.$listaFacturas->id.'"><i class="fa-solid fa-print text-info"></i> Imprimir Factura Copia</a></li>
-                            <li><a class="dropdown-item" target="_blank" href="/exonerado/actaRec/'.$listaFacturas->id.'"><i class="fa-solid fa-print text-info"></i> Imprimir Acta de Recepción</a></li>' : '').'
+                            <li>
+                            <a class="dropdown-item" target="_blank"  href="/exonerado/factura/'.$listaFacturas->id.'"> <i class="fa-solid fa-print text-info"></i> Imprimir Factura Original</a>
+                            </li>
+
+                            <li>
+                            <a class="dropdown-item" target="_blank"  href="/exonerado/facturaCopia/'.$listaFacturas->id.'"> <i class="fa-solid fa-print text-info"></i> Imprimir Factura Copia </a>
+                            </li>
+
+                            <li>
+                            <a class="dropdown-item" target="_blank"  href="/exonerado/actaRec/'.$listaFacturas->id.'"> <i class="fa-solid fa-print text-info"></i> Imprimir Acta de Recepción </a>
+                            </li>
                             '.app(\App\Services\SaldoCobro::class)->opcionFactura((int) $listaFacturas->id, $saldosCorreo->has($listaFacturas->id)).'
                             '.$opcionAnular.'
 
@@ -220,8 +233,7 @@ class ListadoFacturasExonerads extends Component
     }
 
     public function anularVentaRegistro(Request $request){
-        $permisos = app(\App\Services\PermisosListadoFacturas::class);
-        if (!$permisos->anular()) {
+        if (!in_array((int) Auth::user()->rol_id, self::ADMIN_ROLES, true)) {
             return response()->json([
                 "text" => "No autorizado para anular facturas exoneradas.",
                 "icon" => "warning",
@@ -235,7 +247,6 @@ class ListadoFacturasExonerads extends Component
         ], [
             'motivo.required' => 'Debe indicar el motivo de anulación.',
         ]);
-        $permisos->autorizarFactura((int) $datos['idFactura']);
 
         $arrayLog = [];
         try {
