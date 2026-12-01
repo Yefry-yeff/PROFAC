@@ -48,8 +48,7 @@ class ListadoFacturas extends Component
             elseif ($filtroDesde)  { $whereFilters .= " AND DATE(factura.created_at) >= ? "; $bindings[] = $filtroDesde; }
             elseif ($filtroHasta)  { $whereFilters .= " AND DATE(factura.created_at) <= ? "; $bindings[] = $filtroHasta; }
 
-            if(Auth::user()->rol_id  == '1' || Auth::user()->rol_id  == '5' || Auth::user()->rol_id == '3' || Auth::user()->rol_id == '16'){
-
+if(Auth::user()->rol_id  == '1' || Auth::user()->rol_id  == '5' || Auth::user()->rol_id == '3' || Auth::user()->rol_id == '16'){
             $listaFacturas = DB::SELECT("
             select
             factura.id as id,
@@ -156,7 +155,7 @@ class ListadoFacturas extends Component
                                 <a class="dropdown-item" href="/detalle/venta/'.$listaFacturas->id.'" > <i class="fa-solid fa-arrows-to-eye text-info"></i> Detalle de venta </a>
                             </li>
 
-                            <li>
+                                                        <li>
                             <a class="dropdown-item" target="_blank"  href="/factura/cooporativo/'.$listaFacturas->id.'"> <i class="fa-solid fa-print text-info"></i> Imprimir Factura Original</a>
                             </li>
 
@@ -241,7 +240,7 @@ class ListadoFacturas extends Component
             $tipoLabels    = ['corporativo' => 'Clientes B', 'estatal' => 'Clientes A', 'exonerado' => 'Exoneradas', 'todos' => 'Todas'];
             $tipoLabel     = $tipoLabels[$tipo] ?? 'Todas';
 
-            $adminRoles = [1, 3, 5, 16];
+$adminRoles = [1, 3, 5, 16];
             $esAdmin    = in_array((int) Auth::user()->rol_id, $adminRoles);
 
             $query = DB::table('factura as f')
@@ -272,14 +271,13 @@ class ListadoFacturas extends Component
                 ->where('f.estado_venta_id',  '<>', 2)
                 ->whereIn('f.tipo_venta_id', $tipoVentaIds);
 
-            if (!$esAdmin) {
+if (!$esAdmin) {
                 $query->where(function ($actor) {
                     $actor->where('f.vendedor', Auth::id())
                         ->orWhere('f.users_id', Auth::id())
                         ->orWhere('f.gestor_entrega', Auth::id());
                 });
-            }
-            if ($filtroCai)     { $query->where('f.cai',           'LIKE', "%{$filtroCai}%"); }
+            }            if ($filtroCai)     { $query->where('f.cai',           'LIKE', "%{$filtroCai}%"); }
             if ($filtroCliente) { $query->where('f.nombre_cliente','LIKE', "%{$filtroCliente}%"); }
             if ($filtroVendedor){ $query->where('u.name',          'LIKE', "%{$filtroVendedor}%"); }
             if ($filtroDesde && $filtroHasta) {
@@ -349,6 +347,7 @@ class ListadoFacturas extends Component
                     DB::raw('FORMAT(CASE WHEN f.tipo_venta_id=3 THEN f.sub_total ELSE f.total END,2) AS total'),
                     'f.credito',
                     DB::raw('u.name                                                                  AS vendedor'),
+                    
                     DB::raw('(SELECT name FROM users u2 WHERE u2.id = f.users_id LIMIT 1)            AS facturador'),
                     // Pre-calculado: evita 1 query por fila en addColumn
                     DB::raw('COALESCE((SELECT ap.saldo FROM aplicacion_pagos ap WHERE ap.estado=1 AND ap.factura_id=f.id LIMIT 1), -1) AS saldo_cobro'),
@@ -403,6 +402,7 @@ class ListadoFacturas extends Component
                         <button data-toggle="dropdown" class="btn btn-warning dropdown-toggle">Ver más</button>
                         <ul class="dropdown-menu">
                             <li><a class="dropdown-item" href="/detalle/venta/'.$row->id.'"><i class="fa-solid fa-arrows-to-eye text-info"></i> Detalle de venta</a></li>
+                            
                             <li><a class="dropdown-item" target="_blank" href="/factura/cooporativo/'.$row->id.'"><i class="fa-solid fa-print text-info"></i> Imprimir Factura Original</a></li>
                             <li><a class="dropdown-item" target="_blank" href="/factura/cooporativoCopia/'.$row->id.'"><i class="fa-solid fa-print text-info"></i> Imprimir Factura Copia</a></li>
                             <li><a class="dropdown-item" target="_blank" href="/facturaCoor/actaRec/'.$row->id.'"><i class="fa-solid fa-print text-info"></i> Imprimir Acta de Recepción</a></li>
@@ -440,6 +440,7 @@ class ListadoFacturas extends Component
         ], [
             'motivo.required' => 'Debe indicar el motivo de anulación.',
         ]);
+        
 
         $arrayLog = [];
         try {
