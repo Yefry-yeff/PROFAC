@@ -19,6 +19,10 @@ var dashboardVentas = (function () {
     var _dts          = {};   /* DataTables instances */
     var _reqCliDeps   = 0;
     var _reqMarcDeps  = 0;
+    var _reqProductosEscalas = { cmp: 0, tla: 0 };
+    var _ajaxProductosEscalas = { cmp: null, tla: null };
+    var _reqVendChecks = 0;
+    var _reqTlaChecks = 0;
 
     /* ─── DataTables helpers ──────────────────────────────────────────────── */
     var DT_LANG = {
@@ -218,7 +222,7 @@ var dashboardVentas = (function () {
     }
 
     function syncFiltrosAnaliticaPorPestana() {
-        var activePill = $('#adv-pills .nav-link.active').attr('href') || '#pill-pane-vend';
+        var activePill = $('#adv-pills .nav-link.active').attr('href') || '#pill-pane-cli';
         var ocultarGlobal = activePill === '#pill-pane-prod' || activePill === '#pill-pane-cli' || activePill === '#pill-pane-marc';
 
         $('#adv-global-filtros').toggleClass('d-none', ocultarGlobal);
@@ -953,8 +957,7 @@ var dashboardVentas = (function () {
        PESTAÑA 3 — Analítica Avanzada
     ══════════════════════════════════════════════════════════════════════ */
     function cargarAnalitica() {
-        var p = getP3();
-        var activePill = $('#adv-pills .nav-link.active').attr('href') || '#pill-pane-vend';
+        var activePill = $('#adv-pills .nav-link.active').attr('href') || '#pill-pane-cli';
 
         if (activePill === '#pill-pane-prod') {
             cargarDashboardProductos(false);
@@ -962,15 +965,6 @@ var dashboardVentas = (function () {
         }
 
         if (activePill === '#pill-pane-comp') {
-            return;
-        }
-
-        /* Vendedores */
-        if (activePill === '#pill-pane-vend') {
-            $.get('/reporte/dashboard/top-vendedores', p).then(function (rows) {
-                _renderRankVend(rows);
-                _renderTablaVendedores(rows);
-            });
             return;
         }
 
@@ -1131,49 +1125,6 @@ var dashboardVentas = (function () {
         else if (campo === 'producto') { $('#cli-producto').val('').trigger('change'); }
         else if (campo === 'marca')    { $('#cli-marca').val(''); }
         cargarCli();
-    }
-
-    function _renderRankVend(rows) {
-        destroyChart('chart-rank-vend');
-        destroyChart('chart-part-vend');
-        if (!rows || !rows.length) return;
-
-        var sorted = rows.slice().sort(function (a, b) {
-            return parseFloat(b.total_ventas) - parseFloat(a.total_ventas);
-        });
-
-        /* Barra horizontal */
-        charts['chart-rank-vend'] = new ApexCharts(get('chart-rank-vend'), {
-            chart: {
-                type: 'bar', height: 300, toolbar: { show: false },
-                events: {
-                    dataPointSelection: function (e, ctx, cfg) {
-                        var vend = sorted[cfg.dataPointIndex];
-                        _filtroAdvVend = vend.vendedor_id;
-                        $('#adv-filter-badge-vend').text('Asesor Comercial: ' + vend.vendedor).show();
-                        $('#adv-active-filters').removeClass('d-none');
-                        cargarAnalitica();
-                    }
-                }
-            },
-            series: [{ name: 'Total', data: sorted.map(function (r) { return parseFloat(r.total_ventas); }) }],
-            xaxis: { categories: sorted.map(function (r) { return r.vendedor; }), labels: { formatter: function (v) { return 'L.' + fmtN(v); } } },
-            yaxis: {},
-            tooltip: { y: { formatter: function (v) { return fmt(v); } } },
-            colors: ['#EC401B'],
-            plotOptions: { bar: { borderRadius: 4, horizontal: true } }
-        });
-        charts['chart-rank-vend'].render();
-
-        /* Donut participación */
-        charts['chart-part-vend'] = new ApexCharts(get('chart-part-vend'), {
-            chart: { type: 'donut', height: 300 },
-            series: sorted.map(function (r) { return parseFloat(r.total_ventas); }),
-            labels:  sorted.map(function (r) { return r.vendedor; }),
-            tooltip: { y: { formatter: function (v) { return fmt(v); } } },
-            colors: COLORES
-        });
-        charts['chart-part-vend'].render();
     }
 
     function _renderTopCli(rows) {
@@ -1781,25 +1732,6 @@ var dashboardVentas = (function () {
             stroke: { width: [0, 2] }
         });
         charts['chart-pareto'].render();
-    }
-
-    function _renderTablaVendedores(rows) {
-        _dtDestroy('tabla-vendedores');
-        var $tbody = $('#tbody-vendedores').empty();
-        rows.forEach(function (r, i) {
-            $tbody.append(
-                '<tr>' +
-                '<td>' + (i + 1) + '</td>' +
-                '<td>' + r.vendedor + '</td>' +
-                '<td class="text-right">' + r.facturas + '</td>' +
-                '<td class="text-right">' + r.clientes_atendidos + '</td>' +
-                '<td class="text-right">' + fmt(r.total_ventas) + '</td>' +
-                '<td class="text-right">' + fmt(r.ticket_promedio) + '</td>' +
-                '<td class="text-right">' + r.participacion + '%</td>' +
-                '</tr>'
-            );
-        });
-        _dtInit('tabla-vendedores', 4);
     }
 
     function _renderTablaClientes(rows) {
@@ -2645,6 +2577,7 @@ var dashboardVentas = (function () {
     }
 
     function _filtrarVendChecksPorFecha() {
+        var req = ++_reqVendChecks;
         if (!_vendedoresCatalogo.length) {
             _renderVendChecks([]);
             return;
@@ -2653,7 +2586,6 @@ var dashboardVentas = (function () {
         var _n = new Date();
         var fi = $('#cmp-fi').val() || (_n.getFullYear() + '-' + String(_n.getMonth() + 1).padStart(2, '0') + '-01');
         var ff = $('#cmp-ff').val() || todayStr();
-        var prevSel = _getVendsSeleccionados();
         var allIds = _vendedoresCatalogo.map(function (u) { return String(u.id); });
 
         $.get('/reporte/dashboard/top-vendedores', {
@@ -2661,6 +2593,8 @@ var dashboardVentas = (function () {
             fecha_final: ff,
             vendedores: allIds.join(',')
         }).then(function (rows) {
+            if (req !== _reqVendChecks) return;
+            var prevSel = _getVendsSeleccionados();
             var activos = {};
             (rows || []).forEach(function (r) {
                 activos[String(r.vendedor_id)] = true;
@@ -2675,7 +2609,8 @@ var dashboardVentas = (function () {
                 $('#cmp-v-' + id).prop('checked', true);
             });
         }).fail(function () {
-            _renderVendChecks([]);
+            if (req !== _reqVendChecks) return;
+            $('#cmp-vend-checks').empty().append('<small class="text-danger">No se pudieron cargar los asesores. Intente nuevamente.</small>');
         });
     }
 
@@ -2685,6 +2620,133 @@ var dashboardVentas = (function () {
             ids.push($(this).val());
         });
         return ids;
+    }
+
+    function _iniciarProductosEscalas(prefijo, tipo, ids, fi, ff) {
+        var tabs = get(prefijo + '-productos-escalas-tabs');
+        var panel = get(prefijo + '-productos-escalas-panel');
+        var catalogo = tipo === 'asesor' ? _vendedoresCatalogo : _tlasCatalogo;
+        var opciones = ids.map(function (id) {
+            var asesor = catalogo.find(function (item) { return String(item.id) === String(id); });
+            return { nombre: asesor ? asesor.name : 'Asesor #' + id, ids: [id] };
+        });
+        if (ids.length > 1) opciones.push({ nombre: 'Todos los seleccionados', ids: ids.slice() });
+        tabs.replaceChildren();
+
+        opciones.forEach(function (opcion, indice) {
+            var item = document.createElement('li');
+            item.className = 'nav-item';
+            item.setAttribute('role', 'presentation');
+            var boton = document.createElement('button');
+            boton.type = 'button';
+            boton.className = 'nav-link';
+            boton.id = prefijo + '-productos-escalas-tab-' + indice;
+            boton.setAttribute('role', 'tab');
+            boton.setAttribute('aria-controls', panel.id);
+            boton.setAttribute('aria-selected', 'false');
+            boton.tabIndex = -1;
+            boton.textContent = opcion.nombre;
+            boton.addEventListener('click', function () {
+                tabs.querySelectorAll('[role="tab"]').forEach(function (tab) {
+                    tab.classList.remove('active');
+                    tab.setAttribute('aria-selected', 'false');
+                    tab.tabIndex = -1;
+                });
+                boton.classList.add('active');
+                boton.setAttribute('aria-selected', 'true');
+                boton.tabIndex = 0;
+                panel.setAttribute('aria-labelledby', boton.id);
+                _cargarProductosEscalas(prefijo, tipo, opcion.ids, fi, ff);
+            });
+            boton.addEventListener('keydown', function (event) {
+                var teclas = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
+                if (teclas.indexOf(event.key) < 0) return;
+                event.preventDefault();
+                var botones = Array.from(tabs.querySelectorAll('[role="tab"]'));
+                var siguiente = event.key === 'Home' ? 0 : event.key === 'End' ? botones.length - 1
+                    : (indice + (event.key === 'ArrowRight' ? 1 : -1) + botones.length) % botones.length;
+                botones[siguiente].focus();
+                botones[siguiente].click();
+            });
+            item.appendChild(boton);
+            tabs.appendChild(item);
+        });
+        tabs.querySelector('[role="tab"]').click();
+    }
+
+    function _cargarProductosEscalas(prefijo, tipo, ids, fi, ff) {
+        var req = ++_reqProductosEscalas[prefijo];
+        if (_ajaxProductosEscalas[prefijo]) _ajaxProductosEscalas[prefijo].abort();
+        var contenedor = get(prefijo + '-productos-escalas');
+        var estado = get(prefijo + '-productos-escalas-estado');
+        contenedor.replaceChildren();
+        estado.className = 'text-muted small';
+        estado.textContent = 'Cargando productos y escalas...';
+        _ajaxProductosEscalas[prefijo] = $.get('/reporte/dashboard/productos-escalas-comparacion', {
+            tipo: tipo, vendedores: ids, fecha_inicio: fi, fecha_final: ff
+        }).done(function (rows) {
+            if (req !== _reqProductosEscalas[prefijo]) return;
+            if (!rows.length) {
+                estado.textContent = 'No hay productos vendidos para los filtros seleccionados.';
+                return;
+            }
+            var productos = new Map();
+            var escalas = new Map();
+            var maximo = 0;
+            rows.forEach(function (row) {
+                var id = String(row.producto_id);
+                var escalaId = String(row.escala_id);
+                var cantidad = Number(row.cantidad);
+                if (!productos.has(id)) productos.set(id, { nombre: row.producto, id: row.producto_id, total: 0, escalas: [] });
+                if (!escalas.has(escalaId)) escalas.set(escalaId, COLORES[escalas.size % COLORES.length]);
+                var producto = productos.get(id);
+                producto.total += cantidad;
+                producto.escalas.push({ nombre: row.escala, cantidad: cantidad, color: escalas.get(escalaId) });
+                maximo = Math.max(maximo, cantidad);
+            });
+            var ordenar = Array.from(productos.values()).sort(function (a, b) { return b.total - a.total; });
+            var fragmento = document.createDocumentFragment();
+            var numero = function (valor) {
+                return valor.toLocaleString('es-HN', { maximumFractionDigits: 6 });
+            };
+            ordenar.forEach(function (producto) {
+                var grupo = document.createElement('div');
+                grupo.className = 'dv-producto-escala';
+                grupo.setAttribute('role', 'listitem');
+                var titulo = document.createElement('div');
+                titulo.className = 'font-weight-bold';
+                titulo.textContent = producto.nombre + (producto.id ? ' (ID ' + producto.id + ')' : '') + ' — Total: ' + numero(producto.total);
+                grupo.appendChild(titulo);
+                producto.escalas.forEach(function (escala) {
+                    var linea = document.createElement('div');
+                    linea.className = 'dv-escala-linea';
+                    var etiqueta = document.createElement('span');
+                    etiqueta.className = 'dv-escala-etiqueta';
+                    etiqueta.textContent = escala.nombre + ': ' + numero(escala.cantidad);
+                    var pista = document.createElement('div');
+                    pista.className = 'dv-escala-pista';
+                    pista.setAttribute('aria-hidden', 'true');
+                    var barra = document.createElement('div');
+                    barra.className = 'dv-escala-barra';
+                    barra.style.width = (maximo > 0 ? Math.max(0, escala.cantidad) / maximo * 100 : 0) + '%';
+                    barra.style.backgroundColor = escala.color;
+                    pista.appendChild(barra);
+                    linea.appendChild(etiqueta);
+                    linea.appendChild(pista);
+                    grupo.appendChild(linea);
+                });
+                fragmento.appendChild(grupo);
+            });
+            contenedor.appendChild(fragmento);
+            estado.textContent = productos.size + (productos.size === 1 ? ' producto encontrado' : ' productos encontrados')
+                + ' del ' + fi + ' al ' + ff + '.';
+        }).fail(function (xhr, status) {
+            if (req !== _reqProductosEscalas[prefijo] || status === 'abort') return;
+            estado.className = 'text-danger small';
+            estado.textContent = xhr.status === 422
+                ? 'Verifique que las fechas sean válidas y que la fecha final no sea anterior a la inicial.'
+                : 'No se pudieron cargar los productos y escalas. Intente nuevamente.';
+        });
     }
 
     function cargarComparacion() {
@@ -2697,6 +2759,8 @@ var dashboardVentas = (function () {
         var _n = new Date();
         var fi = $('#cmp-fi').val() || (_n.getFullYear() + '-' + String(_n.getMonth() + 1).padStart(2, '0') + '-01');
         var ff = $('#cmp-ff').val() || todayStr();
+
+        _iniciarProductosEscalas('cmp', 'asesor', ids, fi, ff);
 
         /* KPI por cada vendedor */
         $.get('/reporte/dashboard/top-vendedores', { fecha_inicio: fi, fecha_final: ff }).then(function (allRows) {
@@ -3213,6 +3277,7 @@ var dashboardVentas = (function () {
     }
 
     function _filtrarTlaChecksPorFecha() {
+        var req = ++_reqTlaChecks;
         if (!_tlasCatalogo.length) {
             _renderTlaChecks([]);
             return;
@@ -3221,7 +3286,6 @@ var dashboardVentas = (function () {
         var _n = new Date();
         var fi = $('#tla-fi').val() || (_n.getFullYear() + '-' + String(_n.getMonth() + 1).padStart(2, '0') + '-01');
         var ff = $('#tla-ff').val() || todayStr();
-        var prevSel = _getTlasSeleccionados();
         var allIds = _tlasCatalogo.map(function (u) { return String(u.id); });
 
         $.get('/reporte/dashboard/top-tele-asesores', {
@@ -3229,6 +3293,8 @@ var dashboardVentas = (function () {
             fecha_final: ff,
             vendedores: allIds.join(',')
         }).then(function (rows) {
+            if (req !== _reqTlaChecks) return;
+            var prevSel = _getTlasSeleccionados();
             var activos = {};
             (rows || []).forEach(function (r) {
                 activos[String(r.vendedor_id)] = true;
@@ -3243,7 +3309,8 @@ var dashboardVentas = (function () {
                 $('#tla-v-' + id).prop('checked', true);
             });
         }).fail(function () {
-            _renderTlaChecks([]);
+            if (req !== _reqTlaChecks) return;
+            $('#tla-vend-checks').empty().append('<small class="text-danger">No se pudieron cargar los tele-asesores. Intente nuevamente.</small>');
         });
     }
 
@@ -3265,6 +3332,8 @@ var dashboardVentas = (function () {
         var _n = new Date();
         var fi = $('#tla-fi').val() || (_n.getFullYear() + '-' + String(_n.getMonth() + 1).padStart(2, '0') + '-01');
         var ff = $('#tla-ff').val() || todayStr();
+
+        _iniciarProductosEscalas('tla', 'teleasesor', ids, fi, ff);
 
         /* KPI por cada tele-asesor (users_id) */
         $.get('/reporte/dashboard/top-tele-asesores', {
@@ -3756,7 +3825,7 @@ var dashboardVentas = (function () {
         if (typeof ExcelJS === 'undefined') { alert('ExcelJS no está disponible.'); return; }
 
         var activeTab  = $('#dashTabs .nav-link.active').attr('id');   // tab-hist | tab-sem | tab-adv
-        var activePill = $('#adv-pills .nav-link.active').attr('href') || ''; // #pill-pane-vend | -cli | -prod | -comp
+        var activePill = $('#adv-pills .nav-link.active').attr('href') || '#pill-pane-cli';
 
         var wb = new ExcelJS.Workbook();
         wb.creator = window._profacAuthUser || 'PROFAC';
@@ -3868,26 +3937,7 @@ var dashboardVentas = (function () {
 
         } else {
             /* Analítica Avanzada: depends on active pill */
-            if (activePill === '#pill-pane-vend' || activePill === '') {
-                $.get('/reporte/dashboard/top-vendedores', getP3()).then(function (rows) {
-                    var ws = wb.addWorksheet('Vendedores');
-                    var headers = ['#', 'Vendedor', 'Facturas', 'Clientes', 'Total Ventas', 'Ticket Prom.', 'Participación %'];
-                    var widths  = [5, 28, 10, 10, 18, 16, 14];
-                    var from    = _setupSheet(ws, 'Analítica — Vendedores', headers, widths);
-                    rows.forEach(function (r, i) {
-                        ws.addRow([i + 1, r.vendedor, r.facturas, r.clientes_atendidos,
-                                   parseFloat(r.total_ventas), parseFloat(r.ticket_promedio),
-                                   parseFloat(r.participacion)]);
-                    });
-                    _styleData(ws, from, rows.length, [5, 6]);
-                    /* % format */
-                    for (var rx = from; rx < from + rows.length; rx++) {
-                        ws.getRow(rx).getCell(7).numFmt = '0.00"%"';
-                    }
-                    _descargar(wb, 'analitica-vendedores.xlsx');
-                });
-
-            } else if (activePill === '#pill-pane-cli') {
+            if (activePill === '#pill-pane-cli') {
                 $.get('/reporte/dashboard/top-clientes', getP3()).then(function (rows) {
                     var ws = wb.addWorksheet('Clientes');
                     var headers = ['#', 'Cliente', 'Tipo', 'ABC', 'Facturas', 'Total Comprado', 'Ticket Prom.', 'Última Compra', 'Días sin Comprar'];

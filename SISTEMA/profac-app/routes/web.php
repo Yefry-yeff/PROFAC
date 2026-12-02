@@ -1405,6 +1405,7 @@ Route::get('/exonerado/factura/{id}', [VentasExoneradas::class, 'imprimirFactura
     Route::get('/reporte/dashboard/top-categorias',          [DashboardVentas::class,'topCategorias']);
     Route::get('/reporte/dashboard/detalle-producto-facturas', [DashboardVentas::class,'detalleProductoFacturas']);
     Route::get('/reporte/dashboard/productos-analitica',     [DashboardVentas::class,'productosAnalitica']);
+    Route::get('/reporte/dashboard/productos-escalas-comparacion', [DashboardVentas::class,'productosEscalasComparacion']);
     Route::get('/reporte/dashboard/ventas-mes-vendedores',   [DashboardVentas::class,'ventasMesVendedores']);
     Route::get('/reporte/dashboard/escalas-comparacion',         [DashboardVentas::class,'escalasComparacion']);
     Route::get('/reporte/dashboard/facturas-comparacion',         [DashboardVentas::class,'facturasComparacion']);
