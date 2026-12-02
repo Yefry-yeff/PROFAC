@@ -1425,6 +1425,8 @@ Route::get('/exonerado/factura/{id}', [VentasExoneradas::class, 'imprimirFactura
 
     Route::get('/reporte/reporteria/consulta/{fecha_inicio}/{fecha_final}', [Reporteria::class,'consulta']);
     Route::get('/reporte/reporteria/productos', [Reporteria::class,'catalogoProductos']);
+    Route::post('/reporte/reporteria/productos-exportar', [Reporteria::class,'exportarCatalogoProductos']);
+    Route::post('/reporte/reporteria/productos-por-bodega', [Reporteria::class,'exportarProductosPorBodega']);
     Route::get('/reporte/reporteria/clientes', [Reporteria::class,'consultaClientes']);
     Route::get('/reporte/productos-sin-imagenes', \App\Livewire\Reportes\ProductosSinImagenes::class);
     Route::get('/reporte/productos-sin-imagenes/datos', [\App\Livewire\Reportes\ProductosSinImagenes::class, 'consulta']);

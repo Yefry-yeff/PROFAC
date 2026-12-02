@@ -35,7 +35,15 @@
         .reporteria-page .dataTables_length, .reporteria-page .dataTables_filter, .reporteria-page .dt-buttons { margin-bottom:9px; }
         .reporteria-page .dataTables_filter input, .reporteria-page .dataTables_length select { border:1px solid #d9d9d9; border-radius:5px; font-size:12px; }
         .reporteria-page .html5buttons .btn, .reporteria-page .dt-buttons .btn { border:1px solid #b7dfc5!important; background:#f0fdf4!important; color:#19733d!important; border-radius:5px!important; font-size:12px; font-weight:700; }
+        .reporteria-page .dt-buttons .btn[disabled] { opacity:.55; cursor:not-allowed; pointer-events:none; }
         .reporteria-page .dataTables_processing { z-index:4; border:1px solid var(--rep-border); box-shadow:var(--rep-shadow); color:#7d3f00; }
+        .rep-export-overlay { position:fixed; inset:0; z-index:10050; display:none; align-items:center; justify-content:center; background:rgba(15,23,42,.62); backdrop-filter:blur(2px); }
+        .rep-export-overlay.is-visible { display:flex; }
+        .rep-export-card { min-width:310px; max-width:90vw; padding:28px 32px; border-radius:12px; background:#fff; box-shadow:0 20px 60px rgba(0,0,0,.3); text-align:center; color:#7d3f00; }
+        .rep-export-spinner { width:52px; height:52px; margin:0 auto 16px; border:5px solid #fde7ce; border-top-color:var(--rep-orange); border-radius:50%; animation:rep-export-spin .8s linear infinite; }
+        .rep-export-title { margin:0 0 6px; font-size:17px; font-weight:800; }
+        .rep-export-message { margin:0; color:#64748b; font-size:13px; }
+        @keyframes rep-export-spin { to { transform:rotate(360deg); } }
         #page-wrapper { padding-left:0!important; padding-right:0!important; }
         .reporteria-page .wrapper-content { padding-left:0!important; padding-right:0!important; }
         .reporteria-page .wrapper-content > .row { margin-left:0!important; margin-right:0!important; }
@@ -48,6 +56,14 @@
         }
     </style>
     @endpush
+
+    <div id="rep-export-overlay" class="rep-export-overlay" role="status" aria-live="assertive" aria-hidden="true">
+        <div class="rep-export-card">
+            <div class="rep-export-spinner" aria-hidden="true"></div>
+            <p class="rep-export-title">Generando archivo Excel</p>
+            <p id="rep-export-message" class="rep-export-message">Espere mientras se prepara la descarga.</p>
+        </div>
+    </div>
 
     <div class="row wrapper border-bottom white-bg page-heading d-flex align-items-center">
         <div class="col-lg-12">
@@ -285,10 +301,14 @@
 
 
         $('#tbl_productos').DataTable({
-            "order": ['0', 'desc'],
+            "order": [[0, 'desc']],
             "paging": true,
+            "processing": true,
+            "serverSide": true,
+            "deferRender": true,
+            "searchDelay": 350,
             "language": {
-                "url": "//cdn.datatables.net/1.13.5/css/jquery.dataTables.min.css"
+                "url": "/js/plugins/dataTables/i18n/Spanish.json"
             },
             pageLength: 10,
             responsive: true,
@@ -296,22 +316,44 @@
             buttons: [
 
                 {
-                    extend: 'excel',
+                    text: '<i class="fa fa-file-excel-o"></i> Excel',
                     title: 'CATALOGO_PRODUCTOS',
-                    className:'btn btn-success'
+                    className:'btn btn-success btn-catalogo-exportar',
+                    action: function (event, dataTable) {
+                        descargarExcelCatalogo(
+                            dataTable,
+                            '/reporte/reporteria/productos-exportar',
+                            'CATALOGO_PRODUCTOS.xlsx'
+                        );
+                    }
+                },
+                {
+                    text: '<i class="fa fa-warehouse"></i> Productos por Bodega',
+                    className: 'btn btn-success btn-catalogo-exportar',
+                    action: function (event, dataTable) {
+                        descargarExcelCatalogo(
+                            dataTable,
+                            '/reporte/reporteria/productos-por-bodega',
+                            'Productos_por_Bodega.xlsx'
+                        );
+                    }
                 }
             ],
             "ajax": "/reporte/reporteria/productos",
             "columns": [
-                {data: 'CODIGO'},
-                {data: 'CODIGO DE BARRA'},
-                {data: 'PRODUCTO'},
-                {data: 'MARCA'},
-                {data: 'ISV'},
-                {data: 'CATEGORIA'},
-                {data: 'SUB CATEGORIA'},
-                {data: 'EXISTENCIA TOTAL'},
-                {data: 'PRECIO BASE'}
+                {data: 'CODIGO', name: 'catalogo.CODIGO'},
+                {data: 'CODIGO DE BARRA', name: 'catalogo.CODIGO DE BARRA'},
+                {data: 'PRODUCTO', name: 'catalogo.PRODUCTO'},
+                {data: 'MARCA', name: 'catalogo.MARCA'},
+                {data: 'ISV', name: 'catalogo.ISV'},
+                {data: 'CATEGORIA', name: 'catalogo.CATEGORIA'},
+                {data: 'SUB CATEGORIA', name: 'catalogo.SUB CATEGORIA'},
+                {
+                    data: 'EXISTENCIA TOTAL',
+                    name: 'catalogo.EXISTENCIA TOTAL',
+                    render: $.fn.dataTable.render.number(',', '.', 0)
+                },
+                {data: 'PRECIO BASE', name: 'catalogo.PRECIO BASE'}
             ],initComplete: function () {
                 var r = $('#tbl_productos tfoot tr');
                 r.find('th').each(function(){
@@ -344,6 +386,59 @@
             }
 
 
+        });
+    }
+
+    let catalogoExportando = false;
+
+    function descargarExcelCatalogo(dataTable, endpoint, nombrePredeterminado) {
+        if (catalogoExportando) {
+            return;
+        }
+
+        if (dataTable.page.info().recordsDisplay === 0) {
+            Swal.fire('Sin productos', 'No hay productos que coincidan con los filtros aplicados.', 'warning');
+            return;
+        }
+
+        catalogoExportando = true;
+        $('.btn-catalogo-exportar').prop('disabled', true);
+        $('#rep-export-message').text(
+            endpoint.includes('productos-por-bodega')
+                ? 'Agrupando existencias por bodega. Esta descarga puede tardar unos segundos.'
+                : 'Preparando el catálogo de productos con los filtros aplicados.'
+        );
+        $('#rep-export-overlay').addClass('is-visible').attr('aria-hidden', 'false');
+
+        axios.post(endpoint, {
+            busqueda: dataTable.search(),
+            columnas: dataTable.columns().search().toArray()
+        }, {
+            responseType: 'blob'
+        }).then(function (response) {
+            const disposition = response.headers['content-disposition'] || '';
+            const match = disposition.match(/filename="?([^";]+)"?/i);
+            const nombre = match ? match[1] : nombrePredeterminado;
+            const enlace = document.createElement('a');
+
+            enlace.href = URL.createObjectURL(response.data);
+            enlace.download = nombre;
+            document.body.appendChild(enlace);
+            enlace.click();
+            URL.revokeObjectURL(enlace.href);
+            enlace.remove();
+        }).catch(function () {
+            Swal.fire(
+                'Error',
+                endpoint.includes('productos-por-bodega')
+                    ? 'No fue posible generar el reporte de productos por bodega.'
+                    : 'No fue posible generar el catálogo de productos.',
+                'error'
+            );
+        }).finally(function () {
+            catalogoExportando = false;
+            $('.btn-catalogo-exportar').prop('disabled', false);
+            $('#rep-export-overlay').removeClass('is-visible').attr('aria-hidden', 'true');
         });
     }
 
