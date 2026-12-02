@@ -21,6 +21,12 @@ use Tests\TestCase;
 
 class PagosNoIdentificadosTest extends TestCase
 {
+    protected function tearDown(): void
+    {
+        \Carbon\Carbon::setTestNow();
+        parent::tearDown();
+    }
+
     public function createApplication()
     {
         $app = require __DIR__ . '\..\..\bootstrap\app.php';
@@ -75,7 +81,11 @@ class PagosNoIdentificadosTest extends TestCase
             $t->decimal('retencion_isv_factura', 12, 2)->default(0);
             $t->integer('estado')->default(1); $t->integer('estado_cerrado')->default(0);
             $t->integer('ultimo_usr_actualizo')->nullable(); $t->integer('usr_cerro')->nullable();
-            $t->timestamp('fecha_cierre_factura')->nullable(); $t->timestamps();
+            $t->timestamp('fecha_cierre_factura')->nullable();
+            $t->dateTime('fecha_evento_comision')->nullable();
+            $t->dateTime('fecha_comision_efectiva')->nullable();
+            $t->string('origen_fecha_comision', 50)->nullable();
+            $t->timestamps();
         });
         Schema::create('abonos_creditos', function (Blueprint $t) {
             $t->integer('id', true); $t->integer('aplicacion_pagos_id'); $t->integer('factura_id');
@@ -443,9 +453,10 @@ class PagosNoIdentificadosTest extends TestCase
 
     public function test_closed_period_requires_confirmation_and_records_the_shift(): void
     {
+        \Carbon\Carbon::setTestNow('2026-01-20 10:00:00');
         DB::table('comision_periodo')->insert(['periodo' => '2026-01-01', 'estado' => 1]);
         $pago = $this->registrar();
-        $datos = $this->solicitud([$pago], '100.00');
+        $datos = $this->solicitud([$pago], '800.00');
         try {
             app(Pagos::class)->aplicar($datos);
             $this->fail('No se exigió confirmar el traslado.');
@@ -458,6 +469,13 @@ class PagosNoIdentificadosTest extends TestCase
             'fecha_pago' => '2026-01-01', 'periodo_comision_original' => '2026-01-01',
             'periodo_comision_asignado' => '2026-02-01', 'desvio_confirmado_por' => 1,
         ]);
+        $this->assertDatabaseHas('aplicacion_pagos', [
+            'id' => 1,
+            'fecha_evento_comision' => '2026-01-20 10:00:00',
+            'fecha_comision_efectiva' => '2026-02-01 00:00:00',
+            'origen_fecha_comision' => 'pago_no_identificado',
+        ]);
+        \Carbon\Carbon::setTestNow();
     }
 
     public function test_failure_in_commission_generation_rolls_back_all_effects(): void
@@ -827,13 +845,14 @@ class PagosNoIdentificadosTest extends TestCase
             ->assertSet('filtros.desde', '');
     }
 
-    public function test_closing_invoice_runs_commissions_and_retention_using_the_original_date(): void
+    public function test_closing_invoice_runs_commissions_and_retention_using_the_identification_date(): void
     {
+        \Carbon\Carbon::setTestNow('2026-03-20 14:30:00');
         $commission = ['target_user_id' => 1, 'rol_id' => 1, 'monto_rol' => 10];
         $generator = Mockery::mock(GeneradorFacturasComision::class);
-        $generator->shouldReceive('generar')->once()->with(1, 1, '2026-01-15')->andReturn([$commission]);
+        $generator->shouldReceive('generar')->once()->with(1, 1, '2026-03-20')->andReturn([$commission]);
         $retention = Mockery::mock(AplicadorRetencionesMora::class);
-        $retention->shouldReceive('aplicar')->once()->with([$commission], 1, '2026-01-15')->andReturn([$commission]);
+        $retention->shouldReceive('aplicar')->once()->with([$commission], 1, '2026-03-20')->andReturn([$commission]);
         $processor = Mockery::mock(ProcesadorComisiones::class);
         $processor->shouldReceive('procesar')->once()->with($commission);
         $this->app->instance(GeneradorFacturasComision::class, $generator);
@@ -841,7 +860,14 @@ class PagosNoIdentificadosTest extends TestCase
         $this->app->instance(ProcesadorComisiones::class, $processor);
         $pago = $this->registrar('800.00', 1, '2026-01-15');
         app(Pagos::class)->aplicar($this->solicitud([$pago], '800.00'));
-        $this->assertDatabaseHas('aplicacion_pagos', ['id' => 1, 'estado_cerrado' => 2]);
+        $this->assertDatabaseHas('aplicacion_pagos', [
+            'id' => 1,
+            'estado_cerrado' => 2,
+            'fecha_evento_comision' => '2026-03-20 14:30:00',
+            'fecha_comision_efectiva' => '2026-03-20 14:30:00',
+            'origen_fecha_comision' => 'pago_no_identificado',
+        ]);
+        \Carbon\Carbon::setTestNow();
     }
 
     public function test_filtering_by_reference_and_invoice_does_not_duplicate_deposits(): void

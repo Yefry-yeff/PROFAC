@@ -31,6 +31,7 @@ use App\Models\Comisiones\Escalado\modelcomision_escala;
 use App\Services\Comisiones\ProcesadorComisiones;
 use App\Services\Comisiones\GeneradorFacturasComision;
 use App\Services\Comisiones\AplicadorRetencionesMora;
+use App\Services\Comisiones\FechaEfectivaComision;
 use App\Services\NotaCredito\GestorCreditoNota;
 use App\Services\ComisionDepositoPromerica;
 
@@ -666,6 +667,7 @@ class Pagos extends Component
                         ]);
 
                         $comentarioRetencion = str_replace("'", "''", (string) $request->comentario_retencion);
+                        $fechaPosteoRetencion = now();
 
 
                          $cuentas2 = DB::select("
@@ -721,8 +723,8 @@ class Pagos extends Component
                             ->where('id', $request->codAplicPago)
                             ->update($updateAplicacionPago);
 
-                        // Si la retencion aplicada deja saldo en 0, cerrar y comisionar
-                        // usando la fecha del ultimo abono registrado en la factura.
+                        // Si la retención aplicada deja saldo en 0, cerrar y comisionar
+                        // en el período en que fue posteada.
                         $apPostRetencion = DB::table('aplicacion_pagos')
                             ->where('id', (int) $request->codAplicPago)
                             ->select('factura_id', 'saldo', 'estado_cerrado')
@@ -780,27 +782,14 @@ class Pagos extends Component
                                 }
                             }
 
-                            $ultimoAbono = DB::table('abonos_creditos')
-                                ->where('aplicacion_pagos_id', (int) $request->codAplicPago)
-                                ->where('factura_id', (int) $request->idFacturaRetencion)
-                                ->where('estado_abono', 1)
-                                ->orderByRaw('CASE WHEN fecha_pago IS NULL THEN 1 ELSE 0 END ASC')
-                                ->orderBy('fecha_pago', 'desc')
-                                ->orderBy('id', 'desc')
-                                ->select('fecha_pago', 'created_at')
-                                ->first();
-
-                            if ($ultimoAbono) {
-                                $fechaBase = $ultimoAbono->fecha_pago ?: $ultimoAbono->created_at;
-                                if (!empty($fechaBase)) {
-                                    $fechaPagoComision = Carbon::parse($fechaBase)->toDateString();
-                                    $fuenteFechaComision = !empty($ultimoAbono->fecha_pago)
-                                        ? 'ultimo_abono_fecha_pago'
-                                        : 'ultimo_abono_created_at';
-                                }
-                            } else {
-                                $fuenteFechaComision = 'sin_abonos_previos';
-                            }
+                            $periodoComision = app(FechaEfectivaComision::class)->marcarCierre(
+                                (int) $request->codAplicPago,
+                                FechaEfectivaComision::ORIGEN_RETENCION_GOBIERNO,
+                                $fechaPosteoRetencion
+                            );
+                            $fechaPagoComision = $periodoComision['efectiva']->toDateString();
+                            $fechaMoraComision = $periodoComision['evento']->toDateString();
+                            $fuenteFechaComision = 'fecha_posteo_retencion';
 
                             $generador = app(GeneradorFacturasComision::class);
                             $arrayfacturas_comision = $generador->generar(
@@ -811,7 +800,7 @@ class Pagos extends Component
 
                             if (!empty($arrayfacturas_comision)) {
                                 $arrayfacturas_comision = app(AplicadorRetencionesMora::class)
-                                    ->aplicar($arrayfacturas_comision, (int) $request->idFacturaRetencion, $fechaPagoComision);
+                                    ->aplicar($arrayfacturas_comision, (int) $request->idFacturaRetencion, $fechaMoraComision);
                                 $procesador = app(ProcesadorComisiones::class);
                                 foreach ($arrayfacturas_comision as $factura) {
                                     $procesador->procesar($factura);
@@ -837,6 +826,7 @@ class Pagos extends Component
                             "trazabilidad" => [
                                 "cierra_por_retencion" => $cierraPorRetencion,
                                 "fecha_comision_usada" => $fechaPagoComision,
+                                "fecha_evento_comision" => $fechaPosteoRetencion->toDateString(),
                                 "fuente_fecha_comision" => $fuenteFechaComision,
                             ]
                         ],200);

@@ -492,6 +492,8 @@ Se conservan:
 - Generación de comisiones, retenciones por mora y acreditación mediante los servicios existentes.
 - Sincronización del cargo de factura, incluido el tratamiento de ventas tipo 3.
 
+Cuando una aplicación de pago no identificado cierra la factura, la fecha financiera del depósito se conserva en `abonos_creditos.fecha_pago`, pero la comisión se calcula con la fecha en que el pago fue identificado y aplicado. Esa fecha real queda en `aplicacion_pagos.fecha_evento_comision`. El período de Proyecciones queda en `fecha_comision_efectiva`; si el mes de identificación ya está conciliado, se asigna al siguiente período abierto sin alterar la fecha real usada para calcular la mora.
+
 El flujo antiguo de anulación de abonos rechaza estos movimientos tanto al consultar impacto como al intentar anular. No se implementó un reverso de depósitos; requiere un proceso integral futuro.
 
 La conciliación de comisiones y la aplicación comparten el bloqueo del período antes de calcular sus efectos, para evitar confirmar un snapshot mientras se acredita una comisión.
@@ -510,7 +512,7 @@ La presentación sigue el estilo del Libro de Cobros: tarjeta con encabezado nar
 
 Límites implementados: 100 pagos por operación, importes hasta L 9.999.999.999,99 y observaciones hasta 2.000 caracteres. El registro y la aplicación utilizan Select2 con todos los clientes, sin el límite anterior de 50 resultados. Las facturas se seleccionan únicamente en **Aplicar Pago**, mediante Select2 con todas las facturas pendientes del cliente elegido. El filtro de clientes conserva su búsqueda de 50 coincidencias. El historial muestra todas las aplicaciones sin recortarlas.
 
-El modal de registro se organiza en identificación del depósito y cuenta receptora, con ancho adaptable. El total muestra el prefijo **L**, separadores de miles y dos decimales (ejemplo: **L 12,500.50**); se envía al servidor sin separadores para mantener los cálculos exactos. Se capturan fecha y hora en campos separados y legibles; no se permiten valores futuros. La hora se conserva en `pagos_no_identificados.hora_pago` y se muestra en listado, detalle y desglose de aplicaciones. Los registros anteriores permanecen con hora nula, identificada como **Hora no registrada**, sin inventar una hora histórica. Los abonos y cálculos de comisión mantienen la fecha original y sus reglas existentes.
+El modal de registro se organiza en identificación del depósito y cuenta receptora, con ancho adaptable. El total muestra el prefijo **L**, separadores de miles y dos decimales (ejemplo: **L 12,500.50**); se envía al servidor sin separadores para mantener los cálculos exactos. Se capturan fecha y hora en campos separados y legibles; no se permiten valores futuros. La hora se conserva en `pagos_no_identificados.hora_pago` y se muestra en listado, detalle y desglose de aplicaciones. Los registros anteriores permanecen con hora nula, identificada como **Hora no registrada**, sin inventar una hora histórica. Los abonos mantienen la fecha original del depósito; las comisiones de cierres nuevos usan la fecha de identificación y aplicación.
 
 Aplicar también la migración incremental `2026_10_15_000002_add_hora_pago_to_pagos_no_identificados.php`.
 

@@ -412,6 +412,19 @@ Cuando se anula un pago desde el módulo de Pagos:
 
 ---
 
+## Fechas efectivas en Proyecciones
+
+Para cierres nuevos causados por pagos no identificados, retenciones del gobierno o notas de crédito, `aplicacion_pagos` conserva dos fechas distintas:
+
+- `fecha_evento_comision`: fecha real de identificación del pago, posteo de la retención o creación de la nota de crédito. Esta fecha determina la mora y la reducción mensual configurada.
+- `fecha_comision_efectiva`: período en que aparece el cierre en **Proyecciones**. Si el mes del evento ya está conciliado, se traslada al siguiente período abierto.
+
+El origen queda registrado en `origen_fecha_comision`. El traslado contable no agrega mora: la penalización siempre se calcula hasta la fecha real del evento. En pagos no identificados se conserva además la fecha original del depósito en `abonos_creditos.fecha_pago`.
+
+Los registros históricos no se recalculan ni se rellenan. Cuando las fechas explícitas son nulas, Proyecciones mantiene la resolución histórica basada en abonos y fecha de cierre.
+
+---
+
 ## Reglas de negocio completas — Resumen ejecutivo
 
 | # | Regla |
@@ -431,6 +444,11 @@ Cuando se anula un pago desde el módulo de Pagos:
 | R13 | La carga masiva actualiza y reactiva registros inactivos si el porcentaje es válido. |
 | R14 | La carga masiva omite filas con porcentaje vacío o ≤ 0. |
 | R15 | La verificación de período conciliado desvía la acreditación al próximo mes abierto. |
+| R16 | Los cierres nuevos por pago no identificado comisionan en la fecha de identificación/aplicación, no en la fecha original del depósito. |
+| R17 | Los cierres nuevos por retención del gobierno comisionan en la fecha de posteo de la retención. |
+| R18 | Los cierres y ajustes nuevos por nota de crédito usan la fecha de creación de la nota. |
+| R19 | Un traslado al siguiente período abierto cambia el mes de Proyecciones, pero no la fecha real usada para calcular mora. |
+| R20 | Las filas sin fechas explícitas conservan el cálculo histórico y no se recalculan. |
 
 ---
 

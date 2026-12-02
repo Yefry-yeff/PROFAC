@@ -252,7 +252,7 @@ class ComisionesRulesTest extends TestCase
         ]);
     }
 
-    public function test_nota_credito_reduces_pending_commission_in_original_period(): void
+    public function test_nota_credito_reduces_pending_commission_in_creation_period(): void
     {
         $this->seedCreditNoteCommissionScenario();
 
@@ -262,11 +262,18 @@ class ComisionesRulesTest extends TestCase
         $this->assertDatabaseHas('nota_credito_ajustes_comision', [
             'nota_credito_id' => 1,
             'facturas_comision_id' => 1,
-            'periodo_aplicado' => '2026-07-01',
+            'periodo_aplicado' => '2026-08-01',
             'monto' => 1.10,
             'comision_pagada' => 0,
         ]);
-        $this->assertEquals(98.90, (float) DB::table('comision_empleado')->value('comision_acumulada'));
+        $this->assertDatabaseHas('comision_empleado', [
+            'mes_comision' => '2026-07-01',
+            'comision_acumulada' => 100.00,
+        ]);
+        $this->assertDatabaseHas('comision_empleado', [
+            'mes_comision' => '2026-08-01',
+            'comision_acumulada' => -1.10,
+        ]);
     }
 
     public function test_nota_credito_reduces_paid_commission_in_next_open_month(): void
@@ -297,6 +304,60 @@ class ComisionesRulesTest extends TestCase
             'mes_comision' => '2026-07-01',
             'comision_acumulada' => 100.00,
         ]);
+    }
+
+    public function test_projection_prefers_explicit_effective_date_and_preserves_legacy_date(): void
+    {
+        DB::table('aplicacion_pagos')->insert([
+            [
+                'id' => 7001,
+                'factura_id' => 7001,
+                'estado' => 1,
+                'estado_cerrado' => 2,
+                'saldo' => 0,
+                'total_notas_credito' => 0,
+                'fecha_cierre_factura' => '2026-12-02 10:00:00',
+                'fecha_evento_comision' => '2026-11-30 15:00:00',
+                'fecha_comision_efectiva' => '2026-12-01 00:00:00',
+            ],
+            [
+                'id' => 7002,
+                'factura_id' => 7002,
+                'estado' => 1,
+                'estado_cerrado' => 2,
+                'saldo' => 0,
+                'total_notas_credito' => 0,
+                'fecha_cierre_factura' => '2026-10-15 10:00:00',
+                'fecha_evento_comision' => null,
+                'fecha_comision_efectiva' => null,
+            ],
+        ]);
+        DB::table('abonos_creditos')->insert([
+            [
+                'id' => 7001,
+                'aplicacion_pagos_id' => 7001,
+                'factura_id' => 7001,
+                'estado_abono' => 1,
+                'fecha_pago' => '2026-09-10',
+            ],
+            [
+                'id' => 7002,
+                'aplicacion_pagos_id' => 7002,
+                'factura_id' => 7002,
+                'estado_abono' => 1,
+                'fecha_pago' => '2026-10-10',
+            ],
+        ]);
+
+        $method = new \ReflectionMethod(ReportesComisionesGenerales::class, 'queryCierresProyeccion');
+        $cierres = $method->invoke(app(ReportesComisionesGenerales::class))
+            ->orderBy('ap.factura_id')
+            ->get();
+
+        $this->assertSame('2026-12-01', $cierres[0]->fecha_pago_cierre);
+        $this->assertSame('2026-11-30', $cierres[0]->fecha_pago_real);
+        $this->assertSame('2026-10-10', $cierres[1]->fecha_pago_cierre);
+        $this->assertSame('2026-10-10', $cierres[1]->fecha_pago_real);
     }
 
     public function test_only_configured_invoice_uses_net_payment_date_for_projection(): void
@@ -1157,6 +1218,8 @@ class ComisionesRulesTest extends TestCase
             $table->integer('factura_id');
             $table->integer('estado_nota_id')->default(1);
             $table->integer('estado_rebajado')->default(2);
+            $table->dateTime('fecha_rebajado')->nullable();
+            $table->timestamps();
         });
 
         Schema::create('nota_credito_has_producto', function (Blueprint $table) {
@@ -1175,6 +1238,11 @@ class ComisionesRulesTest extends TestCase
             $table->integer('estado')->default(1);
             $table->integer('estado_cerrado')->default(0);
             $table->decimal('saldo', 12, 4)->default(0);
+            $table->decimal('total_notas_credito', 12, 4)->default(0);
+            $table->dateTime('fecha_cierre_factura')->nullable();
+            $table->dateTime('fecha_evento_comision')->nullable();
+            $table->dateTime('fecha_comision_efectiva')->nullable();
+            $table->string('origen_fecha_comision', 50)->nullable();
         });
 
         Schema::create('abonos_creditos', function (Blueprint $table) {
@@ -1204,6 +1272,7 @@ class ComisionesRulesTest extends TestCase
             $table->integer('factura_id');
             $table->integer('estado')->default(1);
             $table->integer('tipo_movimiento');
+            $table->timestamps();
         });
 
         Schema::create('comision_periodo', function (Blueprint $table) {
@@ -1329,6 +1398,8 @@ class ComisionesRulesTest extends TestCase
         DB::table('nota_credito')->insert([
             'id' => 1,
             'fecha' => '2026-08-10',
+            'created_at' => '2026-08-10 09:00:00',
+            'updated_at' => '2026-08-10 09:00:00',
             'sub_total' => 600,
             'factura_id' => 1,
             'estado_nota_id' => 1,
