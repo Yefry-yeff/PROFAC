@@ -82,6 +82,10 @@ class ProductoApoyo extends Component
                     $marcaId     = (int) $request->get('filtro_marca_id', 0);
                     $estadoId    = (int) $request->get('filtro_estado', 0);
 
+                    if ($request->filled('filtro_producto_id')) {
+                        $query->where('A.id', (int) $request->get('filtro_producto_id'));
+                    }
+
                     if ($q !== '') {
                         $words = array_values(array_filter(array_map('trim', explode(' ', $q))));
                         foreach ($words as $word) {

@@ -4,7 +4,7 @@ const $foto_producto = document.querySelector("#foto_producto"),
 $imagenPrevisualizacion = document.querySelector("#imagenPrevisualizacion");
 
 // Escuchar cuando cambie
-$foto_producto.addEventListener("change", () => {
+if ($foto_producto) $foto_producto.addEventListener("change", () => {
 // Los archivos seleccionados, pueden ser muchos o uno
 const archivos = $foto_producto.files;
 // Si no hay archivos salimos de la función y quitamos la imagen
@@ -84,14 +84,10 @@ function guardarProducto(){
 }
 
 var filtroQ           = '';
-var filtroDescripcion = '';
-var filtroIsv         = '';
-var filtroCategoriaId = '';
-var filtroMarcaId     = '';
-var filtroEstado      = '';
+var filtroProductoId  = '';
+var productoSeleccionadoId = '';
 
 $(document).ready(function() {
-    cargarFiltros();
     inicializarBusquedaCodigoBarra();
     $('#tbl_productosListar').DataTable({
         "processing": true,
@@ -110,11 +106,7 @@ $(document).ready(function() {
             "type": "GET",
             "data": function(d) {
                 d.filtro_q           = filtroQ;
-                d.filtro_descripcion = filtroDescripcion;
-                d.filtro_isv         = filtroIsv;
-                d.filtro_categoria_id = filtroCategoriaId;
-                d.filtro_marca_id    = filtroMarcaId;
-                d.filtro_estado      = filtroEstado;
+                d.filtro_producto_id = filtroProductoId;
             }
         },
         "columns": [
@@ -144,78 +136,62 @@ $(document).ready(function() {
 
 function inicializarBusquedaCodigoBarra() {
     var campoBusqueda = document.getElementById('fprod_q');
-    var botonBuscar = document.getElementById('btn_fprod_buscar');
     var temporizadorBusqueda = null;
 
-    if (!campoBusqueda || !botonBuscar) return;
+    if (!campoBusqueda) return;
 
     campoBusqueda.addEventListener('keydown', function(event) {
         if (event.key !== 'Enter') return;
 
         event.preventDefault();
         clearTimeout(temporizadorBusqueda);
-        botonBuscar.click();
+        aplicarFiltros();
     });
 
     campoBusqueda.addEventListener('input', function() {
+        productoSeleccionadoId = '';
         clearTimeout(temporizadorBusqueda);
         var codigo = campoBusqueda.value.trim();
 
+        if (codigo === '') {
+            aplicarFiltros();
+            return;
+        }
         if (!/^\d{4,}$/.test(codigo)) return;
 
         temporizadorBusqueda = setTimeout(function() {
-            botonBuscar.click();
+            aplicarFiltros();
         }, 250);
     });
 }
 
-function cargarFiltros() {
-    axios.get('/productos/buscar/categorias').then(function(r) {
-        var opts = '<option value="">-- Todas --<\/option>';
-        r.data.forEach(function(c) {
-            opts += '<option value="' + c.id + '">' + c.text + '<\/option>';
-        });
-        document.getElementById('fprod_categoria').innerHTML = opts;
-    }).catch(function() {});
+function parametrosBuscadorCatalogo() {
+    return { catalogo: 'productos' };
+}
 
-    axios.get('/productos/buscar/marcas').then(function(r) {
-        var opts = '<option value="">-- Todas --<\/option>';
-        r.data.forEach(function(m) {
-            opts += '<option value="' + m.id + '">' + m.text + '<\/option>';
-        });
-        document.getElementById('fprod_marca').innerHTML = opts;
-    }).catch(function() {});
+function abrirBuscadorCatalogoProductos() {
+    var texto = productoSeleccionadoId ? '' : document.getElementById('fprod_q').value;
+    window.abrirBuscador_buscadorCatalogoProductos(texto);
+}
+
+function seleccionarProductoCatalogo(producto) {
+    productoSeleccionadoId = producto.id;
+    document.getElementById('fprod_q').value = producto.id + ' - ' + producto.nombre;
+    document.getElementById('filtros-body').style.display = '';
+    document.getElementById('ico-filtros').classList.replace('fa-chevron-right', 'fa-chevron-down');
+    aplicarFiltros();
 }
 
 function aplicarFiltros() {
-    filtroQ           = document.getElementById('fprod_q').value.trim();
-    filtroDescripcion = document.getElementById('fprod_descripcion').value.trim();
-    filtroIsv         = document.getElementById('fprod_isv').value;
-    filtroCategoriaId = document.getElementById('fprod_categoria').value;
-    filtroMarcaId     = document.getElementById('fprod_marca').value;
-    filtroEstado      = document.getElementById('fprod_estado').value;
-    $('#tbl_productosListar').DataTable().ajax.reload();
-}
-
-function limpiarFiltros() {
-    document.getElementById('fprod_q').value           = '';
-    document.getElementById('fprod_descripcion').value = '';
-    document.getElementById('fprod_isv').value         = '';
-    document.getElementById('fprod_categoria').value   = '';
-    document.getElementById('fprod_marca').value       = '';
-    document.getElementById('fprod_estado').value      = '';
-    filtroQ = ''; filtroDescripcion = ''; filtroIsv = ''; filtroCategoriaId = ''; filtroMarcaId = ''; filtroEstado = '';
+    filtroProductoId  = productoSeleccionadoId;
+    filtroQ = filtroProductoId ? '' : document.getElementById('fprod_q').value.trim();
     $('#tbl_productosListar').DataTable().ajax.reload();
 }
 
 function exportarExcel() {
     var params = new URLSearchParams({
         filtro_q:            filtroQ,
-        filtro_descripcion:  filtroDescripcion,
-        filtro_isv:          filtroIsv,
-        filtro_categoria_id: filtroCategoriaId,
-        filtro_marca_id:     filtroMarcaId,
-        filtro_estado:       filtroEstado,
+        filtro_producto_id:  filtroProductoId,
     });
     window.location.href = '/producto/excel?' + params.toString();
 }

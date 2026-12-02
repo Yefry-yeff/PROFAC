@@ -446,54 +446,19 @@
         </div>
         <div class="prod-filter-body" id="filtros-body">
             <div class="row">
-                <div class="col-12 col-sm-6 col-md-4 col-lg-3">
-                    <label>Nombre / ID / Cód. Barra</label>
-                    <input type="text" id="fprod_q" class="form-control"
-                           placeholder="Ej: bolsa concept…"
-                              autocomplete="off">
+                <div class="col-12 col-md-5 col-lg-4">
+                    <label for="fprod_q">Seleccionar producto</label>
+                    <div class="input-group">
+                        <input type="text" id="fprod_q" class="form-control"
+                               placeholder="ID o nombre del producto..." autocomplete="off">
+                        <div class="input-group-append">
+                            <button type="button" class="btn btn-success" title="Buscar producto"
+                                    aria-label="Buscar producto" onclick="abrirBuscadorCatalogoProductos()">
+                                <i class="fa fa-search"></i>
+                            </button>
+                        </div>
+                    </div>
                 </div>
-                <div class="col-12 col-sm-6 col-md-4 col-lg-3">
-                    <label>Descripción</label>
-                    <input type="text" id="fprod_descripcion" class="form-control"
-                           placeholder="Buscar en descripción…"
-                           onkeydown="if(event.key==='Enter') aplicarFiltros()">
-                </div>
-                <div class="col-12 col-sm-6 col-md-2 col-lg-2">
-                    <label>ISV</label>
-                    <select id="fprod_isv" class="form-control">
-                        <option value="">Todos</option>
-                        <option value="con">Con ISV</option>
-                        <option value="0">Exento</option>
-                    </select>
-                </div>
-                <div class="col-12 col-sm-6 col-md-4 col-lg-2">
-                    <label>Categoría</label>
-                    <select id="fprod_categoria" class="form-control">
-                        <option value="">Todas</option>
-                    </select>
-                </div>
-                <div class="col-12 col-sm-6 col-md-4 col-lg-2">
-                    <label>Marca</label>
-                    <select id="fprod_marca" class="form-control">
-                        <option value="">Todas</option>
-                    </select>
-                </div>
-                <div class="col-12 col-sm-6 col-md-4 col-lg-2">
-                    <label>Estado</label>
-                    <select id="fprod_estado" class="form-control">
-                        <option value="">Todos</option>
-                        <option value="1">Activo</option>
-                        <option value="2">Inactivo</option>
-                    </select>
-                </div>
-            </div>
-            <div class="prod-filter-actions">
-                <button type="button" id="btn_fprod_buscar" class="btn-filter-apply" onclick="aplicarFiltros()">
-                    <i class="fa fa-search mr-1"></i> Buscar
-                </button>
-                <button class="btn-filter-clear" onclick="limpiarFiltros()">
-                    <i class="fa fa-times mr-1"></i> Limpiar
-                </button>
             </div>
         </div>
     </div>
@@ -1034,6 +999,9 @@
             </div>
         </div>
     </div>
+
+    <x-buscador-producto id-modal="buscadorCatalogoProductos" callback="seleccionarProductoCatalogo"
+        extra-params-callback="parametrosBuscadorCatalogo" :con-stock-default="false" :use-top-preview="false" />
 
     @push('scripts')
     <script>

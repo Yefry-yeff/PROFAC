@@ -15,6 +15,7 @@ use Throwable;
 use App\Models\ModelUnidadMedida;
 use App\Models\ModelCategoriaProducto;
 use App\Models\ModelProducto;
+use App\Support\ProductosExcluidosCatalogo;
 use App\Models\ModelPrecio;
 use App\Models\ModelImagenProducto;
 use App\Models\ModelUnidadMedidaVenta;
@@ -445,72 +446,6 @@ class Producto extends Component
         $puedeEditar = $usuario->tienePermiso(SubMenu::OPCION_PRODUCTOS_EDITAR);
         $puedeInactivar = $usuario->tienePermiso(SubMenu::OPCION_PRODUCTOS_INACTIVAR);
         try {
-            // IDs excluidos
-            $excluidos = [
-
-                1157,
-                1321,
-                2665,
-                2585,
-                2409,
-                2464,
-                1569,
-                1506,
-                2708,
-                2937,
-                2645,
-                1118,
-                2652,
-                3355,
-                3356,
-                3358,
-                3359,
-                3360,
-                3361,
-                3362,
-                1259,
-                1231,
-                2452,
-                3386,
-                3387,
-                3084,
-                3391,
-                3390,
-                3077,
-                3375,
-                3378,
-                3384,
-                3383,
-                3381,
-                3382,
-                2948,
-                3554,
-                2714,
-                2021,
-                2026,
-                2469,
-                2025,
-                2470,
-                2024,
-                2471,
-                2022,
-                2473,
-                2921,
-                2023,
-                2472,
-                2597,
-                2277,
-                2252,
-                2544,
-                3389,
-                3388,
-                3385,
-                3357,
-                2417,
-                3887,
-                3888
-                        ];
-
             // Query rápida sin existencia inicial - sin orderBy para que DataTables lo maneje
             $query = DB::table('producto as A')
                 ->select(
@@ -526,7 +461,7 @@ class Producto extends Component
                 ->join('sub_categoria as B', 'A.sub_categoria_id', '=', 'B.id')
                 ->join('categoria_producto as C', 'C.id', '=', 'B.categoria_producto_id')
                 ->leftJoin('marca as M', 'M.id', '=', 'A.marca_id')
-                ->whereNotIn('A.id', $excluidos);
+                ->whereNotIn('A.id', ProductosExcluidosCatalogo::IDS);
 
             return Datatables::of($query)
                 ->addColumn('existencia', function ($producto) {
@@ -584,6 +519,10 @@ class Producto extends Component
                     $isv          = $request->get('filtro_isv', '');
                     $categoriaId  = (int) $request->get('filtro_categoria_id', 0);
                     $marcaId      = (int) $request->get('filtro_marca_id', 0);
+
+                    if ($request->filled('filtro_producto_id')) {
+                        $query->where('A.id', (int) $request->get('filtro_producto_id'));
+                    }
 
                     if ($q !== '') {
                         $words = array_values(array_filter(array_map('trim', explode(' ', $q))));
@@ -1013,6 +952,7 @@ class Producto extends Component
                 'isv'          => $request->get('filtro_isv', ''),
                 'categoria_id' => (int) $request->get('filtro_categoria_id', 0),
                 'marca_id'     => (int) $request->get('filtro_marca_id', 0),
+                'producto_id'  => (int) $request->get('filtro_producto_id', 0),
             ];
             return Excel::download(new ProductosExport($filtros), 'DatosProductos.xlsx');
         } catch (QueryException $e) {

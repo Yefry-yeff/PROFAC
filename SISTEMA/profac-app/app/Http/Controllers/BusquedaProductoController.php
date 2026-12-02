@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Support\ExpoConfig;
+use App\Support\ProductosExcluidosCatalogo;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -57,6 +58,19 @@ class BusquedaProductoController extends Controller
                 'um.nombre as unidad_medida_compra_nombre', 'm.nombre as marca_nombre',
             ])
             ->where('p.estado_producto_id', 1);
+
+        $catalogo = $request->get('catalogo');
+        if ($catalogo === 'productos' || $catalogo === 'apoyo') {
+            $query->whereExists(function ($sub) {
+                $sub->select(DB::raw(1))
+                    ->from('sub_categoria as sc_catalogo')
+                    ->join('categoria_producto as cp_catalogo', 'cp_catalogo.id', '=', 'sc_catalogo.categoria_producto_id')
+                    ->whereColumn('sc_catalogo.id', 'p.sub_categoria_id');
+            });
+        }
+        if ($catalogo === 'productos') {
+            $query->whereNotIn('p.id', ProductosExcluidosCatalogo::IDS);
+        }
 
         // Filtro multi-palabra
         foreach ($words as $word) {

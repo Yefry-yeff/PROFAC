@@ -2,6 +2,7 @@
 
 namespace App\Exports;
 
+use App\Support\ProductosExcluidosCatalogo;
 use Illuminate\Support\Facades\DB;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
@@ -18,13 +19,6 @@ class ProductosExport implements FromCollection, WithHeadings, ShouldAutoSize
 
     public function collection(): \Illuminate\Support\Enumerable
     {
-        $excluidos = [
-            1157,1321,2665,2585,2409,2464,1569,1506,2708,2937,2645,1118,2652,3355,3356,
-            3358,3359,3360,3361,3362,1259,1231,2452,3386,3387,3084,3391,3390,3077,3375,
-            3378,3384,3383,3381,3382,2948,3554,2714,2021,2026,2469,2025,2470,2024,2471,
-            2022,2473,2921,2023,2472,2597,2277,2252,2544,3389,3388,3385,3357,2417,3887,3888
-        ];
-
         $query = DB::table('producto as A')
             ->select(
                 'A.id',
@@ -45,7 +39,11 @@ class ProductosExport implements FromCollection, WithHeadings, ShouldAutoSize
             ->join('categoria_producto as C', 'C.id', '=', 'B.categoria_producto_id')
             ->leftJoin('marca as M', 'M.id', '=', 'A.marca_id')
             ->leftJoin('unidad_medida as um', 'um.id', '=', 'A.unidad_medida_compra_id')
-            ->whereNotIn('A.id', $excluidos);
+            ->whereNotIn('A.id', ProductosExcluidosCatalogo::IDS);
+
+        if (!empty($this->filtros['producto_id'])) {
+            $query->where('A.id', (int) $this->filtros['producto_id']);
+        }
 
         $q = $this->filtros['q'] ?? '';
         if ($q !== '') {
