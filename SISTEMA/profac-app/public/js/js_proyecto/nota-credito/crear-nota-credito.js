@@ -372,14 +372,12 @@ function cargarProductoEnFormulario(data, mostrarModal) {
     document.getElementById('precio').value = data.precio_unidad;
     document.getElementById('subtotalproducto').value = data.sub_total;
     document.getElementById('porc_descuento').value = data.porc_descuento;
-    document.getElementById('isvPorcentaje').value = data.porcentajeISV;
     document.getElementById('cantidadMaxima').value = data.cantidad;
     document.getElementById('precioMostrar').value = monedaLempiras(data.precio_unidad);
     document.getElementById('cantidad').value = 0;
     document.getElementById('cantidad').max = data.cantidad;
     document.getElementById('cantidad').min = 1;
     document.getElementById('isvVenta').value = data.isVenta;
-    document.getElementById('totalVenta').value = data.totalVenta;
 
     let descuentoInfo = document.getElementById('descuentoInfo');
     let porcDescuento = +data.porc_descuento;
@@ -448,7 +446,7 @@ function agregarTodosLosProductos() {
     axios.post('/nota/credito/obtener/productos-devolucion', { idFactura: idFactura })
         .then(function (response) {
             let agregados = 0;
-            response.data.productos.forEach(function (producto) {
+            for (const producto of response.data.productos) {
                 let yaAgregado = productoSeccion.some(function (item) {
                     return item[0] == producto.producto_id && item[1] == producto.seccionId;
                 });
@@ -456,10 +454,13 @@ function agregarTodosLosProductos() {
                 if (!yaAgregado && Number(producto.cantidad) > 0) {
                     cargarProductoEnFormulario(producto, false);
                     document.getElementById('cantidad').value = producto.cantidad;
-                    agregarProductoLista({ recargarTabla: false, cerrarModal: false });
+                    if (!agregarProductoLista({ recargarTabla: false, cerrarModal: false })) {
+                        recargarTablaProductos();
+                        return;
+                    }
                     agregados++;
                 }
-            });
+            }
 
             recargarTablaProductos();
             if (agregados === 0) {
@@ -487,7 +488,6 @@ function agregarProductoLista(opciones) {
     let cantidadMaxima = document.getElementById('cantidadMaxima').value;
     let subtotalproducto = document.getElementById('subtotalproducto').value;
     let porc_descuento = document.getElementById('porc_descuento').value;
-    console.log(subtotalproducto);
     let idProducto = document.getElementById('idProducto').value;
     let seccion = document.getElementById('seccion');
     let seccionId = seccion.value;
@@ -511,7 +511,7 @@ function agregarProductoLista(opciones) {
             text: "El producto con la sección correspondiente ya se encuentra en la lista.",
         })
         cerrarModal('modal_devolver_producto');
-        return;
+        return false;
     }
     //****************Comprueba si el producto con la seccion se repite************************/
 
@@ -524,7 +524,7 @@ function agregarProductoLista(opciones) {
             title: "Advertencia",
             text: "La cantidad a devolver debe ser mayor a 0.",
         })
-        return;
+        return false;
     }
 
 
@@ -535,7 +535,7 @@ function agregarProductoLista(opciones) {
             title: "Advertencia",
             text: "La cantidad excede el maximo permitido.",
         })
-        return;
+        return false;
     }
 
 
@@ -549,9 +549,7 @@ function agregarProductoLista(opciones) {
 
 
     let unidad_venta = document.getElementById('unidad_venta').value;
-    let isvPorcentaje = document.getElementById('isvPorcentaje').value;
     let isvVenta = document.getElementById('isvVenta').value;
-    let totalVenta = document.getElementById('totalVenta').value;
 
 
 
@@ -563,24 +561,22 @@ function agregarProductoLista(opciones) {
     let bodegaTexto = bodega.options[bodega.selectedIndex].text;
     let seccionTexto = seccion.options[seccion.selectedIndex].text;
 
-   // let precio2 = totalVenta/cantidad;
-
     let subTotalAnt = precio * cantidad * unidad_venta;
-    console.log("Se supone que aqui es el anterior: "+subTotalAnt);
-    let descuento = subTotalAnt*(porc_descuento/100);
-    console.log("Se supone que el descuento: "+porc_descuento);
     let subTotal = subTotalAnt - (subTotalAnt*(porc_descuento/100));
 
-    console.log("subtotal menos descuento: "+subTotal);
-
-
     let isv = 0 ;
-    if (isvVenta != 0){
-
-         isv = subTotal * (isvPorcentaje / 100);
+    if (+isvVenta !== 0) {
+        if (!Number.isFinite(+isvVenta) || !Number.isFinite(+subtotalproducto) || +subtotalproducto <= 0) {
+            Swal.fire({
+                icon: 'error',
+                title: 'Error',
+                text: 'No se puede calcular el ISV: los importes del producto en la factura no son válidos.'
+            });
+            return false;
+        }
+        // Prorratear el impuesto facturado, no la tasa actual del catálogo.
+        isv = subTotal * (+isvVenta / +subtotalproducto);
     }
-
-    //let isv = isvPorcentaje;
 
     let total = subTotal + isv;
 
@@ -704,7 +700,7 @@ function agregarProductoLista(opciones) {
         recargarTablaProductos();
     }
 
-    return;
+    return true;
 }
 
 function monedaLempiras(monto) {
