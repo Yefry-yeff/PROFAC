@@ -23,6 +23,16 @@ use Illuminate\Support\Facades\Auth;
  */
 class RevicionInventario extends Component
 {
+    public const ESTADOS_APROBADOS = [
+        'Prefactura',
+        'Facturado',
+        'Entregado',
+        'Cobrado',
+        'Cerrado',
+        'Entregado y cobrado (flujo en proceso)',
+        'Sin documento vigente',
+    ];
+
     private function diasVigenciaPrefactura(int $flujoId, int $cotizacionId): int
     {
         $credito = DB::table('credito_revision')
@@ -53,6 +63,7 @@ class RevicionInventario extends Component
     public array  $conteosZonasRevision = [];
     public string $busqueda          = '';
     public string $tabActiva         = 'llegando';
+    public string $filtroEstadoAprobado = '';
     public string $zonaSeleccionada = '';
     public string $ordenColumna = 'fecha_revision';
     public string $direccionOrden = 'desc';
@@ -110,6 +121,7 @@ class RevicionInventario extends Component
     public int $totalLlegandoFiltrado = 0;
     public int $totalDevueltos   = 0;
     public int $totalPrefactura  = 0;
+    public int $totalPrefacturaFiltrado = 0;
 
     // ── Modal de reservas por producto ─────────────────────────────────────
     public bool   $modalReservasVisible = false;
@@ -180,6 +192,18 @@ class RevicionInventario extends Component
         $this->cargar();
     }
 
+    public function updatedFiltroEstadoAprobado(): void
+    {
+        if ($this->filtroEstadoAprobado !== '' && !in_array($this->filtroEstadoAprobado, self::ESTADOS_APROBADOS, true)) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'filtroEstadoAprobado' => 'Seleccione un estado válido.',
+            ]);
+        }
+
+        $this->paginaPrefactura = 1;
+        $this->cargar();
+    }
+
     public function cambiarPagina(string $tab, int $pagina): void
     {
         if ($tab === 'llegando')   $this->paginaLlegando   = max(1, $pagina);
@@ -228,7 +252,24 @@ class RevicionInventario extends Component
         $this->totalPrefactura = $this->buildBandejaCount($term, 'prefactura');
         $this->bandejaRegistros  = $this->buildBandejaQuery($term, 'llegando', $this->paginaLlegando, $zonaFiltro);
         $this->bandejaDevueltos  = $this->buildBandejaQuery($term, 'devueltos',  $this->paginaDevueltos);
-        $this->bandejaPrefactura = $this->buildBandejaQuery($term, 'prefactura', $this->paginaPrefactura);
+        if ($this->tabActiva === 'prefactura' && $this->filtroEstadoAprobado !== '') {
+            $filas = $this->buildBandejaQuery($term, 'prefactura', 1, null, false);
+            $this->paginarAprobadosFiltrados($filas);
+        } else {
+            $this->totalPrefacturaFiltrado = $this->totalPrefactura;
+            $this->bandejaPrefactura = $this->buildBandejaQuery($term, 'prefactura', $this->paginaPrefactura);
+        }
+    }
+
+    private function paginarAprobadosFiltrados(array $filas): void
+    {
+        $filtradas = array_values(array_filter(
+            $filas,
+            fn ($fila) => $fila['estado_actual'] === $this->filtroEstadoAprobado
+        ));
+        $this->totalPrefacturaFiltrado = count($filtradas);
+        $this->paginaPrefactura = min($this->paginaPrefactura, max(1, (int) ceil($this->totalPrefacturaFiltrado / $this->porPagina)));
+        $this->bandejaPrefactura = array_slice($filtradas, ($this->paginaPrefactura - 1) * $this->porPagina, $this->porPagina);
     }
 
     public function cambiarZona(string $zona): void
@@ -435,6 +476,9 @@ class RevicionInventario extends Component
     public function cambiarTab(string $tab): void
     {
         $this->tabActiva = in_array($tab, ['llegando', 'devueltos', 'prefactura']) ? $tab : 'llegando';
+        if ($this->tabActiva === 'prefactura') {
+            $this->cargar();
+        }
     }
 
     private function buildBandejaCount(string $term, string $tipo, ?string $zona = null, bool $aplicarFiltros = true): int
@@ -622,10 +666,113 @@ class RevicionInventario extends Component
             ->orderByDesc('hf.created_at');
 
         if ($paginar) {
-            return $q->offset($offset)->limit($this->porPagina)->get()->map(fn($r) => (array) $r)->toArray();
+            $q->offset($offset)->limit($this->porPagina);
         }
 
-        return $q->get()->map(fn($r) => (array) $r)->toArray();
+        $filas = $q->get()->map(fn($r) => (array) $r)->toArray();
+
+        return $tipo === 'prefactura' ? $this->agregarEstadoActual($filas) : $filas;
+    }
+
+    private function agregarEstadoActual(array $filas): array
+    {
+        if (!$filas) {
+            return [];
+        }
+
+        $flujoIds = collect($filas)->pluck('flujo_id')->unique()->all();
+        $prefacturasPendientes = DB::table('prefactura')
+            ->whereIn('flujo_id', $flujoIds)
+            ->whereIn('estado', ['activo', 'procesando'])
+            ->pluck('flujo_id')->all();
+        $seccionesPendientes = DB::table('expo_oferta_seccion as eos')
+            ->join('historico_flujo as oferta', function ($join) {
+                $join->on('oferta.flujo_id', '=', 'eos.flujo_id')
+                    ->on('oferta.tramite_id', '=', 'eos.cotizacion_origen_id')
+                    ->where('oferta.tipo_tramite_id', '=', 2)
+                    ->where('oferta.observaciones', '=', 'ganadora');
+            })
+            ->whereIn('eos.flujo_id', $flujoIds)
+            ->whereNotIn('eos.estado', ['FACTURADA', 'ANULADA'])
+            ->pluck('eos.flujo_id')->all();
+        $facturas = DB::table('historico_flujo as hf')
+            ->join('factura as f', 'f.id', '=', 'hf.tramite_id')
+            ->whereIn('hf.flujo_id', $flujoIds)
+            ->where('hf.tipo_tramite_id', 3)
+            ->where('hf.estado_id', '!=', 7)
+            ->where('f.estado_venta_id', '!=', 2)
+            ->distinct()
+            ->get(['hf.flujo_id', 'f.id'])
+            ->groupBy('flujo_id');
+
+        $facturaIds = $facturas->flatten(1)->pluck('id')->unique()->all();
+        $pagos = DB::table('aplicacion_pagos')
+            ->whereIn('factura_id', $facturaIds)
+            ->where('estado', 1)
+            ->select('factura_id')
+            ->selectRaw('SUM(saldo) as saldo')
+            ->groupBy('factura_id')
+            ->get()->keyBy('factura_id');
+        $entregas = DB::table('distribuciones_entrega_facturas as def')
+            ->join('distribuciones_entrega as de', 'de.id', '=', 'def.distribucion_entrega_id')
+            ->whereIn('def.factura_id', $facturaIds)
+            ->select('def.factura_id')
+            ->selectRaw("MAX(CASE WHEN def.estado_entrega = 'entregado' AND de.estado_id != 4 THEN 1 ELSE 0 END) as entregada")
+            ->selectRaw("MAX(CASE WHEN def.estado_entrega NOT IN ('anulada', 'entregado') AND de.estado_id NOT IN (3, 4) THEN 1 ELSE 0 END) as pendiente")
+            ->groupBy('def.factura_id')
+            ->get()->keyBy('factura_id');
+        $entregasHistoricas = DB::table('historico_flujo as hf')
+            ->leftJoin('distribuciones_entrega as de', 'de.id', '=', 'hf.tramite_id')
+            ->whereIn('hf.flujo_id', $flujoIds)
+            ->where('hf.tipo_tramite_id', 5)
+            ->where('hf.estado_id', '!=', 7)
+            ->where(function ($query) {
+                $query->whereNull('hf.tramite_id')->orWhereNotNull('de.id');
+            })
+            ->orderByDesc('hf.id')
+            ->get(['hf.flujo_id', 'hf.estado_id'])
+            ->unique('flujo_id')->keyBy('flujo_id');
+
+        foreach ($filas as &$fila) {
+            $flujoId = (int) $fila['flujo_id'];
+            $facturasFlujo = $facturas->get($flujoId, collect());
+            if (in_array($flujoId, $prefacturasPendientes)) {
+                $fila['estado_actual'] = 'Prefactura';
+                continue;
+            }
+            if ($facturasFlujo->isEmpty()) {
+                $fila['estado_actual'] = 'Sin documento vigente';
+                continue;
+            }
+
+            $cobrado = $facturasFlujo->every(function ($factura) use ($pagos) {
+                $pago = $pagos->get($factura->id);
+                return $pago && $pago->saldo !== null && (float) $pago->saldo <= 0;
+            });
+            $entregado = $facturasFlujo->every(function ($factura) use ($entregas, $entregasHistoricas, $flujoId, $facturasFlujo) {
+                $entrega = $entregas->get($factura->id);
+                if ($entrega) {
+                    return (int) $entrega->entregada === 1 && (int) $entrega->pendiente === 0;
+                }
+                return $facturasFlujo->count() === 1
+                    && (int) ($entregasHistoricas->get($flujoId)->estado_id ?? 0) === 1;
+            });
+
+            if ($entregado && $cobrado) {
+                $fila['estado_actual'] = in_array($flujoId, $seccionesPendientes)
+                    ? 'Entregado y cobrado (flujo en proceso)'
+                    : 'Cerrado';
+            } elseif ($entregado) {
+                $fila['estado_actual'] = 'Entregado';
+            } elseif ($cobrado) {
+                $fila['estado_actual'] = 'Cobrado';
+            } else {
+                $fila['estado_actual'] = 'Facturado';
+            }
+        }
+        unset($fila);
+
+        return $filas;
     }
 
     private function buildZonaLlegandoCounts(): array

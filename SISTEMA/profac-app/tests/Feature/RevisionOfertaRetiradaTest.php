@@ -45,7 +45,7 @@ class RevisionOfertaRetiradaTest extends TestCase
             $t->integer('updated_by')->nullable(); $t->timestamps();
         });
         Schema::create('historico_flujo', function (Blueprint $t) {
-            $t->id(); $t->integer('flujo_id'); $t->integer('tipo_tramite_id'); $t->integer('tramite_id');
+            $t->id(); $t->integer('flujo_id'); $t->integer('tipo_tramite_id'); $t->integer('tramite_id')->nullable();
             $t->integer('estado_id'); $t->text('observaciones')->nullable();
             $t->integer('created_by')->nullable(); $t->integer('updated_by')->nullable(); $t->timestamps();
         });
@@ -82,6 +82,13 @@ class RevisionOfertaRetiradaTest extends TestCase
         });
         Schema::create('pedido', function (Blueprint $t) { $t->id(); $t->text('observaciones')->nullable(); });
         Schema::create('factura', function (Blueprint $t) { $t->id(); $t->integer('estado_venta_id'); });
+        Schema::create('aplicacion_pagos', function (Blueprint $t) {
+            $t->id(); $t->integer('factura_id'); $t->integer('estado'); $t->decimal('saldo')->nullable();
+        });
+        Schema::create('distribuciones_entrega', function (Blueprint $t) { $t->id(); $t->integer('estado_id'); });
+        Schema::create('distribuciones_entrega_facturas', function (Blueprint $t) {
+            $t->id(); $t->integer('distribucion_entrega_id'); $t->integer('factura_id'); $t->string('estado_entrega');
+        });
         Schema::create('expo_cotizacion', function (Blueprint $t) { $t->id(); $t->integer('cotizacion_id'); });
         Schema::create('users', function (Blueprint $t) { $t->id(); $t->string('name'); });
         $user = new User;
@@ -89,7 +96,7 @@ class RevisionOfertaRetiradaTest extends TestCase
         Auth::setUser($user);
     }
 
-    private function historico(int $flujo, int $cotizacion, int $tipo, int $estado, ?string $observaciones = null): void
+    private function historico(int $flujo, ?int $cotizacion, int $tipo, int $estado, ?string $observaciones = null): void
     {
         DB::table('historico_flujo')->insert([
             'flujo_id' => $flujo, 'tramite_id' => $cotizacion, 'tipo_tramite_id' => $tipo,
@@ -223,5 +230,95 @@ class RevisionOfertaRetiradaTest extends TestCase
         $this->assertDatabaseHas('historico_flujo', ['flujo_id' => 1, 'tramite_id' => 11, 'tipo_tramite_id' => 10, 'estado_id' => 7]);
         $this->assertDatabaseHas('credito_revision', ['cotizacion_id' => 11, 'estado' => 'cancelado']);
         $this->assertDatabaseHas('cotizacion_estado', ['cotizacion_id' => 10, 'ganadora' => 2]);
+    }
+
+    public function test_estado_actual_exige_facturas_vigentes_entrega_y_saldo_completos(): void
+    {
+        $filas = [];
+        foreach (range(1, 14) as $id) {
+            DB::table('flujo')->insert(['id' => $id, 'tipo_tramite_id' => 7]);
+            $filas[] = ['flujo_id' => $id];
+            if ($id === 1) {
+                DB::table('prefactura')->insert(['flujo_id' => $id, 'cotizacion_id' => $id, 'estado' => 'activo']);
+                continue;
+            }
+            DB::table('factura')->insert(['id' => $id, 'estado_venta_id' => $id === 9 ? 2 : 1]);
+            $this->historico($id, $id, 3, 1);
+        }
+
+        foreach ([2 => 10, 3 => 10, 4 => 0, 5 => 0, 6 => 0, 7 => 0, 8 => 0, 10 => 0, 12 => 0, 14 => 0] as $id => $saldo) {
+            DB::table('aplicacion_pagos')->insert(['factura_id' => $id, 'estado' => 1, 'saldo' => $saldo]);
+        }
+        foreach ([3, 5, 6, 8, 10, 11, 13] as $id) {
+            DB::table('distribuciones_entrega')->insert(['id' => $id, 'estado_id' => $id === 5 ? 2 : 3]);
+            DB::table('distribuciones_entrega_facturas')->insert([
+                'distribucion_entrega_id' => $id, 'factura_id' => $id, 'estado_entrega' => 'entregado',
+            ]);
+        }
+        DB::table('distribuciones_entrega')->insert(['id' => 7, 'estado_id' => 3]);
+        DB::table('distribuciones_entrega_facturas')->insert([
+            'distribucion_entrega_id' => 7, 'factura_id' => 7, 'estado_entrega' => 'parcial',
+        ]);
+        DB::table('distribuciones_entrega')->insert(['id' => 20, 'estado_id' => 2]);
+        DB::table('distribuciones_entrega_facturas')->insert([
+            'distribucion_entrega_id' => 20, 'factura_id' => 8, 'estado_entrega' => 'sin_entrega',
+        ]);
+        DB::table('distribuciones_entrega')->insert(['id' => 14, 'estado_id' => 4]);
+        DB::table('distribuciones_entrega_facturas')->insert([
+            'distribucion_entrega_id' => 14, 'factura_id' => 14, 'estado_entrega' => 'anulada',
+        ]);
+        DB::table('aplicacion_pagos')->insert(['factura_id' => 13, 'estado' => 0, 'saldo' => 0]);
+        $this->historico(12, null, 5, 1);
+        $this->historico(14, null, 5, 1);
+        DB::table('factura')->insert(['id' => 60, 'estado_venta_id' => 1]);
+        $this->historico(6, 60, 3, 1);
+        $this->historico(10, 100, 2, 1, 'ganadora');
+        DB::table('expo_oferta_seccion')->insert([
+            'flujo_id' => 10, 'cotizacion_origen_id' => 100, 'cotizacion_id' => 101, 'estado' => 'EN_REVISION',
+        ]);
+
+        $metodo = new \ReflectionMethod(RevicionInventario::class, 'agregarEstadoActual');
+        $metodo->setAccessible(true);
+        $estados = array_column($metodo->invoke(new RevicionInventario, $filas), 'estado_actual', 'flujo_id');
+        $this->assertSame([
+            1 => 'Prefactura',
+            2 => 'Facturado',
+            3 => 'Entregado',
+            4 => 'Cobrado',
+            5 => 'Cerrado',
+            6 => 'Facturado',
+            7 => 'Cobrado',
+            8 => 'Cobrado',
+            9 => 'Sin documento vigente',
+            10 => 'Entregado y cobrado (flujo en proceso)',
+            11 => 'Entregado',
+            12 => 'Cerrado',
+            13 => 'Entregado',
+            14 => 'Cobrado',
+        ], $estados);
+    }
+
+    public function test_filtrar_estados_considera_todas_las_filas_antes_de_paginar(): void
+    {
+        $filas = [];
+        foreach (range(1, 30) as $id) {
+            $filas[] = ['flujo_id' => $id, 'estado_actual' => $id % 2 === 0 ? 'Cerrado' : 'Facturado'];
+        }
+
+        $inventario = new RevicionInventario;
+        $inventario->filtroEstadoAprobado = 'Cerrado';
+        $inventario->paginaPrefactura = 2;
+        $metodo = new \ReflectionMethod($inventario, 'paginarAprobadosFiltrados');
+        $metodo->setAccessible(true);
+        $metodo->invoke($inventario, $filas);
+
+        $this->assertSame(15, $inventario->totalPrefacturaFiltrado);
+        $this->assertSame([22, 24, 26, 28, 30], array_column($inventario->bandejaPrefactura, 'flujo_id'));
+
+        $inventario->filtroEstadoAprobado = 'Cobrado';
+        $metodo->invoke($inventario, $filas);
+        $this->assertSame(0, $inventario->totalPrefacturaFiltrado);
+        $this->assertSame(1, $inventario->paginaPrefactura);
+        $this->assertSame([], $inventario->bandejaPrefactura);
     }
 }
