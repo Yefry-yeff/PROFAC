@@ -192,9 +192,14 @@ class ModalFlujoPedido extends Component
             ? DB::table('flujo as f')
                 ->leftJoin('tipos_tramites as tt', 'tt.id', '=', 'f.tipo_tramite_id')
                 ->where('f.id', $this->flujoId)
-                ->select('f.tipo_tramite_id', 'tt.nombre as tramite_nombre')
+                ->select(
+                    'f.tipo_tramite_id', 'tt.nombre as tramite_nombre',
+                    'f.archivo_orden_compra', 'f.archivo_forma_f01'
+                )
                 ->first()
             : null;
+        $this->pedidoData['archivo_orden_compra'] = $flujoInfo->archivo_orden_compra ?? null;
+        $this->pedidoData['archivo_forma_f01'] = $flujoInfo->archivo_forma_f01 ?? null;
         $tramiteStepMap = [
             1  => 'pedido',
             2  => 'ofertas',
@@ -373,6 +378,8 @@ class ModalFlujoPedido extends Component
             'registrado_por' => null,
             'total_ofertas'  => $totalOfertas,
             'has_ganadora'   => $hasGanadora,
+            'archivo_orden_compra' => $flujo->archivo_orden_compra ?? null,
+            'archivo_forma_f01' => $flujo->archivo_forma_f01 ?? null,
             'sin_pedido'     => true,   // ← indica que no tiene pedido vinculado
         ];
 
