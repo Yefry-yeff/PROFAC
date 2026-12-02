@@ -185,9 +185,14 @@ class VentasCobrosPdf
     private function value(object $row, string $field, string $type): string
     {
         if ($field === 'fatal_retencion') {
-            $balance = round((float) $row->saldo_pendiente, 2);
-            $tax = round((float) $row->isv, 2);
-            return $balance > 0 && $tax > 0 && abs($balance - $tax) <= 0.10 ? 'X' : '';
+            if (str_starts_with(strtoupper(trim((string) ($row->estado_f01 ?? ''))), 'ANULAD')) {
+                return '';
+            }
+            return RetencionPendiente::falta(
+                (float) $row->saldo_pendiente,
+                (float) $row->isv,
+                (bool) ($row->retencion_marcada_pendiente ?? false)
+            ) ? 'X' : '';
         }
         $value = $row->{$field} ?? '';
         if ($type === 'money') {

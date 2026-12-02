@@ -140,9 +140,7 @@ function cargarTabla() {
                 data: null, className: 'text-center', orderable: false, searchable: false,
                 render: function(d, type, row) {
                     if (esFacturaAnulada(row)) return '';
-                    var saldo = Math.round((parseFloat(row.saldo_pendiente) || 0) * 100);
-                    var isv = Math.round((parseFloat(row.isv) || 0) * 100);
-                    return saldo > 0 && isv > 0 && saldo === isv ? '<strong>X</strong>' : '';
+                    return row.falta_retencion ? '<strong>X</strong>' : '';
                 }
             },
             /* 11 – estado */
