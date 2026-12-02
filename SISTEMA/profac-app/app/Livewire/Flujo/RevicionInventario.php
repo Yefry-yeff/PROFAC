@@ -3,6 +3,7 @@
 namespace App\Livewire\Flujo;
 
 use App\Support\ExpoStock;
+use App\Support\RevisionOferta;
 use App\Services\Expo\SeccionadorOfertaExpo;
 use Livewire\Component;
 use App\Events\FlujoAvanzadoEvent;
@@ -461,10 +462,15 @@ class RevicionInventario extends Component
                 $j->on('cl.id', '=', 'c.cliente_id')->orOn('cl.id', '=', 'p.cliente_id');
             });
 
+        RevisionOferta::excluirRetiradas($q, 'f.id', 'hf.tramite_id', $tipo === 'llegando');
         if ($tipo === 'llegando') {
             $q->where('hf.estado_id', 5);
         } elseif ($tipo === 'devueltos') {
-            $q->where('hf.estado_id', 7);
+            $q->where('hf.estado_id', 7)
+                ->where(function ($query) {
+                    $query->whereNull('hf.observaciones')
+                        ->orWhere('hf.observaciones', 'not like', 'Ciclo cerrado por oferta retirada:%');
+                });
         } else {
             $q->where('hf.estado_id', 1);
         }
@@ -555,12 +561,17 @@ class RevicionInventario extends Component
                 'c.RTN', 'hf.observaciones', 'hf.estado_id'
             );
 
+        RevisionOferta::excluirRetiradas($q, 'f.id', 'hf.tramite_id', $tipo === 'llegando');
         if ($tipo === 'llegando') {
             // Ciclo activo: el registro más reciente de tipo=9 no está devuelto ni aprobado
             $q->where('hf.estado_id', 5);
         } elseif ($tipo === 'devueltos') {
             // Solo el último ciclo de revisión fue devuelto (estado_id=7)
-            $q->where('hf.estado_id', 7);
+            $q->where('hf.estado_id', 7)
+                ->where(function ($query) {
+                    $query->whereNull('hf.observaciones')
+                        ->orWhere('hf.observaciones', 'not like', 'Ciclo cerrado por oferta retirada:%');
+                });
         } else {
             $q->where('hf.estado_id', 1); // prefactura: revisión aprobada
         }
@@ -628,13 +639,15 @@ class RevicionInventario extends Component
             ->where('tipo_tramite_id', 9)
             ->groupBy('hfs.flujo_id', DB::raw('COALESCE(eos_group.cotizacion_id, 0)'));
 
-        $conteos = DB::table('flujo as f')
+        $query = DB::table('flujo as f')
             ->joinSub($latestRevSub, 'lrev', function ($join) {
                 $join->on('lrev.flujo_id', '=', 'f.id');
             })
             ->join('historico_flujo as hf', 'hf.id', '=', 'lrev.max_id')
             ->leftJoin('cotizacion as c', 'c.id', '=', 'hf.tramite_id')
-            ->where('hf.estado_id', 5)
+            ->where('hf.estado_id', 5);
+        RevisionOferta::excluirRetiradas($query, 'f.id', 'hf.tramite_id');
+        $conteos = $query
             ->select('c.zone_group_id', DB::raw('COUNT(DISTINCT hf.id) as total'))
             ->groupBy('c.zone_group_id')
             ->get();
@@ -686,6 +699,23 @@ class RevicionInventario extends Component
             ->when($this->esOfertaExpo, fn ($query) => $query->where('tramite_id', $cotizacionId))
             ->orderByDesc('id')
             ->first(['id', 'tramite_id', 'estado_id', 'observaciones']);
+
+        if ($latestRevRec) {
+            $revisionDisponible = DB::table('historico_flujo as revision_seleccionada')
+                ->where('revision_seleccionada.id', $latestRevRec->id);
+            RevisionOferta::excluirRetiradas(
+                $revisionDisponible,
+                'revision_seleccionada.flujo_id',
+                'revision_seleccionada.tramite_id',
+                (int) $latestRevRec->estado_id === 5
+            );
+            if (!$revisionDisponible->exists()
+                || str_starts_with((string) $latestRevRec->observaciones, 'Ciclo cerrado por oferta retirada:')) {
+                $this->cerrarDetalle();
+                $this->mensajeError = 'La revisión ya no está disponible. Recargue la bandeja.';
+                return;
+            }
+        }
 
         $revRec = null;
         if ($latestRevRec && (int) $latestRevRec->estado_id === 7) {
@@ -1372,6 +1402,7 @@ class RevicionInventario extends Component
 
         DB::beginTransaction();
         try {
+            RevisionOferta::verificarActiva((int) $this->flujoId, (int) $this->cotizacionId, 9);
             DB::table('cotizacion_has_producto')
                 ->where('cotizacion_id', $this->cotizacionId)
                 ->where('indice', (int) $producto['indice'])
@@ -1897,16 +1928,7 @@ class RevicionInventario extends Component
 
         DB::beginTransaction();
         try {
-            $revisionActiva = DB::table('historico_flujo')
-                ->where('flujo_id', $this->flujoId)
-                ->where('tipo_tramite_id', 9)
-                ->where('tramite_id', $this->cotizacionId)
-                ->where('estado_id', 5)
-                ->lockForUpdate()
-                ->exists();
-            if (!$revisionActiva) {
-                throw new \RuntimeException('La revisión de inventario ya fue procesada por otro usuario.');
-            }
+            RevisionOferta::verificarActiva((int) $this->flujoId, (int) $this->cotizacionId, 9);
 
             if (!$this->sincronizarBodegasNormalesSeleccionadas()
                 || !$this->sincronizarBodegasExpoSeleccionadas()) {
@@ -2106,16 +2128,7 @@ class RevicionInventario extends Component
 
         DB::beginTransaction();
         try {
-            $revisionActiva = DB::table('historico_flujo')
-                ->where('flujo_id', $this->flujoId)
-                ->where('tipo_tramite_id', 9)
-                ->where('tramite_id', $this->cotizacionId)
-                ->where('estado_id', 5)
-                ->lockForUpdate()
-                ->exists();
-            if (!$revisionActiva) {
-                throw new \RuntimeException('La revisión de inventario ya fue procesada por otro usuario.');
-            }
+            RevisionOferta::verificarActiva((int) $this->flujoId, (int) $this->cotizacionId, 9);
 
             $seccionExpo = $this->cotizacionId
                 ? DB::table('expo_oferta_seccion')->where('cotizacion_id', $this->cotizacionId)->lockForUpdate()->first()
@@ -2311,6 +2324,7 @@ class RevicionInventario extends Component
 
         DB::beginTransaction();
         try {
+            RevisionOferta::verificarActiva((int) $this->flujoId, (int) $this->cotizacionId, 9);
             foreach ($this->productosSinExistenciaModal as $linea) {
                 $seleccion = trim((string) ($linea['destino_seleccionado'] ?? ''));
                 if ($seleccion === '') {

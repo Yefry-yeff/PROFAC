@@ -8,6 +8,7 @@ use App\Support\FacturasFlujo;
 use Illuminate\Auth\AuthManager;
 use Illuminate\Container\Container;
 use Illuminate\Database\Capsule\Manager;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Facade;
@@ -22,13 +23,16 @@ class FacturasFlujoTest extends TestCase
 {
     private Manager $database;
     private ?Container $previousApplication;
+    private $previousResolver;
 
     protected function setUp(): void
     {
         parent::setUp();
         $this->previousApplication = Facade::getFacadeApplication();
+        $this->previousResolver = Model::getConnectionResolver();
         $this->database = new Manager();
         $this->database->addConnection(['driver' => 'sqlite', 'database' => ':memory:']);
+        $this->database->bootEloquent();
         $container = $this->database->getContainer();
         $container->instance('db', $this->database->getDatabaseManager());
         DB::clearResolvedInstance('db');
@@ -58,6 +62,11 @@ class FacturasFlujoTest extends TestCase
         DB::clearResolvedInstance('db');
         Auth::clearResolvedInstance('auth');
         Facade::clearResolvedInstance('validator');
+        if ($this->previousResolver) {
+            Model::setConnectionResolver($this->previousResolver);
+        } else {
+            Model::unsetConnectionResolver();
+        }
         Facade::setFacadeApplication($this->previousApplication);
         \Mockery::close();
         parent::tearDown();
@@ -165,6 +174,17 @@ class FacturasFlujoTest extends TestCase
         });
         $schema->create('expo_cotizacion', function (Blueprint $table) {
             $table->integer('cotizacion_id')->primary();
+        });
+        $schema->create('expo_oferta_seccion', function (Blueprint $table) {
+            $table->integer('flujo_id');
+            $table->integer('cotizacion_origen_id');
+            $table->integer('cotizacion_id');
+        });
+        $schema->create('credito_revision', function (Blueprint $table) {
+            $table->increments('id');
+            $table->integer('flujo_id');
+            $table->integer('cotizacion_id');
+            $table->string('estado');
         });
         $schema->create('prefactura', function (Blueprint $table) {
             $table->increments('id');

@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Auth;
 use App\Models\CreditoRevision;
 use App\Models\CreditoRevisionHistorial;
 use App\Services\CreditoService;
+use App\Support\RevisionOferta;
 use App\Events\FlujoAvanzadoEvent;
 use Carbon\Carbon;
 
@@ -193,6 +194,7 @@ class RevisionCreditos extends Component
 
         if ($tipo === 'llegando') {
             $normal->where('f.tipo_tramite_id', 10)->where('hf.estado_id', 5);
+            RevisionOferta::excluirRetiradas($normal, 'f.id', 'hf.tramite_id');
         } elseif ($tipo === 'aprobadas') {
             $normal->where('hf.estado_id', 1);
         } else {
@@ -255,6 +257,7 @@ class RevisionCreditos extends Component
         switch ($tipo) {
             case 'llegando':
                 $expo->where('cr.estado', CreditoRevision::PENDIENTE);
+                RevisionOferta::excluirRetiradas($expo, 'f.id', 'cr.cotizacion_id');
                 break;
             case 'aprobadas':
                 $expo->where('cr.estado', CreditoRevision::APROBADO);
@@ -773,6 +776,7 @@ class RevisionCreditos extends Component
 
         DB::beginTransaction();
         try {
+            RevisionOferta::verificarActiva((int) $this->flujoId, (int) $this->cotizacionId, 10);
             $cliente = DB::table('cliente')
                 ->where('id', $this->clienteId)
                 ->lockForUpdate()
@@ -986,10 +990,7 @@ class RevisionCreditos extends Component
 
         DB::beginTransaction();
         try {
-            DB::table('flujo')
-                ->where('id', $this->flujoId)
-                ->lockForUpdate()
-                ->first();
+            RevisionOferta::verificarActiva((int) $this->flujoId, (int) $this->cotizacionId, 10);
 
             if (!$this->esSeccionExpo) {
                 $ganadoraActualId = (int) DB::table('historico_flujo')
@@ -1227,6 +1228,7 @@ class RevisionCreditos extends Component
 
         DB::beginTransaction();
         try {
+            RevisionOferta::verificarActiva((int) $this->flujoId, (int) $this->cotizacionId, 10);
             $ip = request()->ip();
 
             $cr             = $this->esSeccionExpo

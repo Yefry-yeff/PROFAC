@@ -99,7 +99,9 @@ class RevisionInventarioPrefacturaTest extends TestCase
             $t->integer('created_by')->nullable(); $t->integer('updated_by')->nullable(); $t->timestamps();
         });
         Schema::create('flujo', function (Blueprint $t) { $t->id(); $t->string('nombre'); $t->integer('tipo_tramite_id'); $t->integer('updated_by')->nullable(); $t->timestamps(); });
-        Schema::create('expo_oferta_seccion', function (Blueprint $t) { $t->id(); $t->integer('cotizacion_id'); });
+        Schema::create('expo_oferta_seccion', function (Blueprint $t) {
+            $t->id(); $t->integer('flujo_id')->nullable(); $t->integer('cotizacion_origen_id')->nullable(); $t->integer('cotizacion_id');
+        });
         Schema::create('revision_inventario_temporal', function (Blueprint $t) { $t->id(); $t->integer('flujo_id'); $t->integer('cotizacion_id'); });
         Schema::create('historico_cotizacion_producto_sin_existencia', function (Blueprint $t) {
             $t->id();

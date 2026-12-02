@@ -4,6 +4,7 @@ namespace App\Services\Expo;
 
 use App\Models\CreditoRevision;
 use App\Support\FacturasFlujo;
+use App\Support\RevisionOferta;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -17,6 +18,7 @@ class SeccionadorOfertaExpo
         int $usuarioId
     ): void {
         DB::transaction(function () use ($flujoId, $cotizacionId, $usuarioId) {
+            DB::table('flujo')->where('id', $flujoId)->lockForUpdate()->first();
             if (FacturasFlujo::tieneVigentes($flujoId)) {
                 throw ValidationException::withMessages([
                     'oferta' => 'Debe anular todas las facturas del flujo antes de cambiar la oferta ganadora.',
@@ -37,11 +39,35 @@ class SeccionadorOfertaExpo
                 ]);
             }
 
-            DB::table('historico_flujo')
+            $anteriores = DB::table('historico_flujo')
                 ->where('flujo_id', $flujoId)
                 ->where('tipo_tramite_id', 2)
                 ->where('observaciones', 'ganadora')
-                ->update(['observaciones' => null, 'updated_by' => $usuarioId, 'updated_at' => now()]);
+                ->where('tramite_id', '!=', $cotizacionId)
+                ->lockForUpdate()
+                ->pluck('tramite_id')
+                ->unique();
+
+            foreach ($anteriores as $anteriorId) {
+                $motivo = 'sustituida por oferta #' . $cotizacionId;
+                DB::table('historico_flujo')
+                    ->where('flujo_id', $flujoId)
+                    ->where('tipo_tramite_id', 2)
+                    ->where('tramite_id', $anteriorId)
+                    ->update(['observaciones' => 'QuitadaGanadora: ' . $motivo, 'updated_by' => $usuarioId, 'updated_at' => now()]);
+                RevisionOferta::cerrar($flujoId, (int) $anteriorId, $motivo);
+                DB::table('cotizacion_estado')->insert([
+                    'cotizacion_id' => $anteriorId,
+                    'flujo_id' => $flujoId,
+                    'ganadora' => 2,
+                    'comentario' => 'Quitada ganadora: ' . $motivo,
+                    'estado_id' => 1,
+                    'created_by' => $usuarioId,
+                    'updated_by' => $usuarioId,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
 
             DB::table('historico_flujo')->where('id', $oferta->id)->update([
                 'observaciones' => 'ganadora',
