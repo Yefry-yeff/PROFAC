@@ -70,12 +70,8 @@ class AjustadorComisionNotaCredito
                 ->where('periodo', $periodoOriginal->toDateString())
                 ->where('estado', 1)
                 ->exists();
-            $inicioRebaja = $periodoOriginal->copy()->addMonth();
-            $periodoNota = Carbon::parse($nota->fecha)->startOfMonth();
-            if ($inicioRebaja->lt($periodoNota)) {
-                $inicioRebaja = $periodoNota;
-            }
-            $periodoAplicado = $pagada ? $this->siguientePeriodoAbierto($inicioRebaja) : $periodoOriginal;
+            $periodoNota = Carbon::parse($nota->created_at)->startOfMonth();
+            $periodoAplicado = $this->siguientePeriodoAbierto($periodoNota);
 
             DB::table('nota_credito_ajustes_comision')->insert([
                 'nota_credito_id' => $notaCreditoId,

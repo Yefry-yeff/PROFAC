@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Http\Controllers\MenuHelper;
 use App\Services\Comisiones\AplicadorRetencionesMora;
+use App\Services\Comisiones\FechaEfectivaComision;
 use App\Services\Comisiones\GeneradorFacturasComision;
 use App\Services\Comisiones\ProcesadorComisiones;
 use Carbon\Carbon;
@@ -205,12 +206,12 @@ class PagosNoIdentificadosService
 
     public function periodo(string $fecha): array
     {
-        $original = Carbon::parse($fecha)->startOfMonth();
-        $destino = $original->copy();
-        while (DB::table('comision_periodo')->where('periodo', $destino->toDateString())->where('estado', 1)->exists()) {
-            $destino->addMonth();
-        }
-        return ['original' => $original->toDateString(), 'asignado' => $destino->toDateString()];
+        $periodo = app(FechaEfectivaComision::class)->resolver($fecha);
+
+        return [
+            'original' => $periodo['original']->toDateString(),
+            'asignado' => $periodo['asignado']->toDateString(),
+        ];
     }
 
     public function aplicar(array $datos): int
@@ -234,11 +235,12 @@ class PagosNoIdentificadosService
         sort($ids);
         $huella = hash('sha256', json_encode([$ids, (int) $datos['cliente_id'], (int) $datos['factura_id'], $monto]));
         $observacion = trim((string) ($datos['observaciones'] ?? ''));
+        $fechaIdentificacion = now();
         if ($observacion !== '') {
             $huella = hash('sha256', $huella . $observacion);
         }
 
-        return DB::transaction(function () use ($datos, $monto, $ids, $huella, $observacion) {
+        return DB::transaction(function () use ($datos, $monto, $ids, $huella, $observacion, $fechaIdentificacion) {
             // Serializar reintentos del mismo usuario antes de consultar la clave idempotente.
             DB::table('users')->where('id', Auth::id())->lockForUpdate()->first();
             $anterior = DB::table('pni_operaciones')->where('clave', $datos['clave'])->first();
@@ -270,7 +272,7 @@ class PagosNoIdentificadosService
             $detalle = $this->distribuir($pagos, $monto);
             $periodos = [];
             foreach ($detalle as $linea) {
-                $periodo = $this->periodo($linea['pago']->fecha_pago);
+                $periodo = $this->periodo($fechaIdentificacion->toDateString());
                 if ($periodo['original'] !== $periodo['asignado'] && !$datos['confirmar_periodo']) {
                     throw ValidationException::withMessages(['aplicacion' => 'Confirme el traslado de comisiones al siguiente período abierto.']);
                 }
@@ -289,7 +291,7 @@ class PagosNoIdentificadosService
                 'factura_id' => $factura->id, 'monto' => self::decimal($monto),
                 'saldo_factura_antes' => self::decimal($saldoFactura),
                 'saldo_factura_despues' => self::decimal($saldoFactura - $monto),
-                'usuario_id' => Auth::id(), 'created_at' => now(), 'updated_at' => now(),
+                'usuario_id' => Auth::id(), 'created_at' => $fechaIdentificacion, 'updated_at' => $fechaIdentificacion,
             ]);
             foreach ($detalle as $linea) {
                 $pago = $linea['pago'];
@@ -304,17 +306,18 @@ class PagosNoIdentificadosService
                     'periodo_comision_original' => $periodo['original'] !== $periodo['asignado'] ? $periodo['original'] : null,
                     'periodo_comision_asignado' => $periodo['original'] !== $periodo['asignado'] ? $periodo['asignado'] : null,
                     'desvio_confirmado_por' => $periodo['original'] !== $periodo['asignado'] ? Auth::id() : null,
-                    'created_at' => now(), 'updated_at' => now(),
+                    'created_at' => $fechaIdentificacion, 'updated_at' => $fechaIdentificacion,
                 ]);
                 DB::table('pni_aplicaciones')->insert([
                     'operacion_id' => $operacion, 'pago_id' => $pago->id, 'abono_id' => $abono,
                     'monto' => self::decimal($linea['monto']), 'saldo_antes' => self::decimal($linea['antes']),
-                    'saldo_despues' => self::decimal($linea['despues']), 'created_at' => now(), 'updated_at' => now(),
+                    'saldo_despues' => self::decimal($linea['despues']),
+                    'created_at' => $fechaIdentificacion, 'updated_at' => $fechaIdentificacion,
                 ]);
                 DB::table('pagos_no_identificados')->where('id', $pago->id)->update([
                     'cliente_id' => $cliente->id,
                     'identificado_por' => $pago->cliente_id ? $pago->identificado_por : Auth::id(),
-                    'identificado_at' => $pago->cliente_id ? $pago->identificado_at : now(),
+                    'identificado_at' => $pago->cliente_id ? $pago->identificado_at : $fechaIdentificacion,
                     'saldo_disponible' => self::decimal($linea['despues']),
                     'estado' => $linea['despues'] === 0 ? 'aplicado' : 'parcial', 'updated_at' => now(),
                 ]);
@@ -338,11 +341,15 @@ class PagosNoIdentificadosService
             }
             if ($nuevoSaldo === 0) {
                 $ultima = $detalle[count($detalle) - 1]['pago'];
-                $periodoCierre = $periodos[$ultima->id];
-                $fechaComision = $periodoCierre['original'] !== $periodoCierre['asignado']
-                    ? $periodoCierre['asignado'] : $ultima->fecha_pago;
+                $periodoCierre = app(FechaEfectivaComision::class)->marcarCierre(
+                    (int) $cuenta->id,
+                    FechaEfectivaComision::ORIGEN_PAGO_NO_IDENTIFICADO,
+                    $fechaIdentificacion
+                );
+                $fechaComision = $periodoCierre['efectiva']->toDateString();
+                $fechaMora = $periodoCierre['evento']->toDateString();
                 $comisiones = app(GeneradorFacturasComision::class)->generar((int) $factura->id, (int) $cuenta->id, $fechaComision);
-                $comisiones = app(AplicadorRetencionesMora::class)->aplicar($comisiones, (int) $factura->id, $ultima->fecha_pago);
+                $comisiones = app(AplicadorRetencionesMora::class)->aplicar($comisiones, (int) $factura->id, $fechaMora);
                 foreach ($comisiones as $comision) {
                     app(ProcesadorComisiones::class)->procesar($comision);
                 }

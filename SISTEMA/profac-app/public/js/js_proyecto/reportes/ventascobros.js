@@ -580,6 +580,64 @@ async function exportarPdf() {
         Swal.fire({ icon: 'error', title: 'Error al generar PDF', text: error.message });
     }
 }
+
+async function exportarMovimientos() {
+    var f = getFiltros();
+    if (!f.fecha_desde || !f.fecha_hasta) {
+        Swal.fire({ icon: 'warning', title: 'Rango requerido', text: 'Seleccione las fechas Desde y Hasta.' });
+        return;
+    }
+    if (f.fecha_desde > f.fecha_hasta) {
+        Swal.fire({ icon: 'warning', title: 'Rango inválido', text: 'La fecha Desde no puede ser mayor que la fecha Hasta.' });
+        return;
+    }
+
+    Swal.fire({
+        title: 'Generando reporte de movimientos',
+        html: 'Consultando movimientos activos de las facturas del período...',
+        allowOutsideClick: false,
+        allowEscapeKey: false,
+        showConfirmButton: false,
+        didOpen: function() { Swal.showLoading(); }
+    });
+
+    try {
+        var response = await fetch('/reporte/ventas-cobros/exportar-movimientos', {
+            method: 'POST',
+            headers: {
+                'Accept': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json',
+                'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                'X-Requested-With': 'XMLHttpRequest'
+            },
+            body: new URLSearchParams({
+                _token: $('meta[name="csrf-token"]').attr('content'),
+                fecha_desde: f.fecha_desde,
+                fecha_hasta: f.fecha_hasta
+            })
+        });
+
+        if (!response.ok) {
+            var error = await response.json().catch(function() { return {}; });
+            throw new Error(error.message || 'No se pudo generar el reporte de movimientos.');
+        }
+
+        var url = URL.createObjectURL(await response.blob());
+        var link = document.createElement('a');
+        var disposition = response.headers.get('Content-Disposition') || '';
+        var filename = disposition.match(/filename="?([^";]+)"?/i);
+        link.href = url;
+        link.download = filename ? filename[1] : 'ReporteMovimientos.xlsx';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(function() { URL.revokeObjectURL(url); }, 60000);
+        Swal.close();
+    } catch (error) {
+        console.error('Error al exportar movimientos:', error);
+        Swal.fire({ icon: 'error', title: 'Error al generar Excel', text: error.message });
+    }
+}
+
 function _vcProgressHtml(pct, msg) {
     var safe = Math.max(3, Math.min(100, parseInt(pct, 10) || 3));
     var label = msg || ('Procesando... ' + safe + '%');

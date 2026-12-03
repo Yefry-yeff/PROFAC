@@ -148,6 +148,9 @@
                     <div class="rvc-card-header">
                         <h5><i class="fa fa-file-text-o"></i> Reporte Financiero Detallado por Factura</h5>
                         <div class="d-flex" style="gap:8px">
+                            <button type="button" class="btn-rvc-action" onclick="exportarMovimientos()">
+                                <i class="fa fa-exchange mr-1"></i>Reporte de movimientos
+                            </button>
                             <button type="button" class="btn-rvc-action" onclick="exportarExcel()">
                                 <i class="fa fa-file-excel-o mr-1"></i>Excel
                             </button>
@@ -412,6 +415,6 @@
     </div>
 
     @push('scripts')
-    <script src="/js/js_proyecto/reportes/ventascobros.js"></script>
+    <script src="{{ asset('js/js_proyecto/reportes/ventascobros.js') }}?v={{ filemtime(public_path('js/js_proyecto/reportes/ventascobros.js')) }}"></script>
     @endpush
 </div>

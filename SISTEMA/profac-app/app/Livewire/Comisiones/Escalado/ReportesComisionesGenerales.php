@@ -67,8 +67,58 @@ class ReportesComisionesGenerales extends Component
         ],
     ];
 
+    private function expresionFechaCierreHistorica(): string
+    {
+        return "CASE
+                    WHEN DATE(MAX(ap.fecha_cierre_factura)) > COALESCE(MAX(DATE(ac.fecha_pago)), '1000-01-01')
+                     AND (
+                         (
+                             COALESCE(MAX(ap.total_notas_credito), 0) > 0
+                             AND EXISTS (
+                                 SELECT 1
+                                 FROM nota_credito nc_cierre
+                                 WHERE nc_cierre.factura_id = ap.factura_id
+                                   AND nc_cierre.estado_nota_id = 1
+                                   AND nc_cierre.estado_rebajado IN (1, 3)
+                                   AND DATE(nc_cierre.fecha_rebajado) = DATE(MAX(ap.fecha_cierre_factura))
+                             )
+                         )
+                         OR EXISTS (
+                             SELECT 1
+                             FROM otros_movimientos om_cierre
+                             WHERE om_cierre.factura_id = ap.factura_id
+                               AND om_cierre.estado = 1
+                               AND om_cierre.tipo_movimiento = 2
+                               AND DATE(om_cierre.created_at) = DATE(MAX(ap.fecha_cierre_factura))
+                         )
+                     )
+                        THEN DATE(MAX(ap.fecha_cierre_factura))
+                    ELSE COALESCE(MAX(DATE(ac.fecha_pago)), DATE(MAX(ap.fecha_cierre_factura)))
+                END";
+    }
+
+    private function expresionFechaCierreHistoricaDetalle(): string
+    {
+        return "CASE
+                    WHEN DATE(MAX(ap.fecha_cierre_factura)) > COALESCE(MAX(DATE(ac.fecha_pago)), '1000-01-01')
+                     AND COALESCE(MAX(ap.total_notas_credito), 0) > 0
+                     AND EXISTS (
+                         SELECT 1
+                         FROM nota_credito nc_cierre
+                         WHERE nc_cierre.factura_id = ap.factura_id
+                           AND nc_cierre.estado_nota_id = 1
+                           AND nc_cierre.estado_rebajado IN (1, 3)
+                           AND DATE(nc_cierre.fecha_rebajado) = DATE(MAX(ap.fecha_cierre_factura))
+                     )
+                        THEN DATE(MAX(ap.fecha_cierre_factura))
+                    ELSE COALESCE(MAX(DATE(ac.fecha_pago)), DATE(MAX(ap.fecha_cierre_factura)))
+                END";
+    }
+
     private function queryCierresProyeccion()
     {
+        $fechaHistorica = $this->expresionFechaCierreHistorica();
+
         return DB::table('aplicacion_pagos as ap')
             ->leftJoin('abonos_creditos as ac', function ($join) {
                 $join->on('ac.aplicacion_pagos_id', '=', 'ap.id')
@@ -79,32 +129,8 @@ class ReportesComisionesGenerales extends Component
             ->where('ap.saldo', '<=', 0.0001)
             ->groupBy('ap.factura_id')
             ->selectRaw("ap.factura_id,
-                         CASE
-                             WHEN DATE(MAX(ap.fecha_cierre_factura)) > COALESCE(MAX(DATE(ac.fecha_pago)), '1000-01-01')
-                              AND (
-                                  (
-                                      COALESCE(MAX(ap.total_notas_credito), 0) > 0
-                                      AND EXISTS (
-                                          SELECT 1
-                                          FROM nota_credito nc_cierre
-                                          WHERE nc_cierre.factura_id = ap.factura_id
-                                            AND nc_cierre.estado_nota_id = 1
-                                            AND nc_cierre.estado_rebajado IN (1, 3)
-                                            AND DATE(nc_cierre.fecha_rebajado) = DATE(MAX(ap.fecha_cierre_factura))
-                                      )
-                                  )
-                                  OR EXISTS (
-                                      SELECT 1
-                                      FROM otros_movimientos om_cierre
-                                      WHERE om_cierre.factura_id = ap.factura_id
-                                        AND om_cierre.estado = 1
-                                        AND om_cierre.tipo_movimiento = 2
-                                        AND DATE(om_cierre.created_at) = DATE(MAX(ap.fecha_cierre_factura))
-                                  )
-                              )
-                                 THEN DATE(MAX(ap.fecha_cierre_factura))
-                             ELSE COALESCE(MAX(DATE(ac.fecha_pago)), DATE(MAX(ap.fecha_cierre_factura)))
-                         END as fecha_pago_cierre");
+                         COALESCE(DATE(MAX(ap.fecha_comision_efectiva)), {$fechaHistorica}) as fecha_pago_cierre,
+                         COALESCE(DATE(MAX(ap.fecha_evento_comision)), {$fechaHistorica}) as fecha_pago_real");
     }
 
     private function cierresPagoNetoNotaCredito(string $fechaInicio, string $fechaFin)
@@ -2099,9 +2125,10 @@ class ReportesComisionesGenerales extends Component
                             ? ($factura->fecha_emision ?? null)
                             : ($factura->fecha_vencimiento ?? null);
 
-                        if ($tipoMora && !empty($fechaReferencia) && !empty($cierre->fecha_pago_cierre)) {
+                        $fechaEventoComision = $cierre->fecha_pago_real ?? $cierre->fecha_pago_cierre;
+                        if ($tipoMora && !empty($fechaReferencia) && !empty($fechaEventoComision)) {
                             $fechaVenc  = \Carbon\Carbon::parse($fechaReferencia)->startOfDay();
-                            $fechaPago  = \Carbon\Carbon::parse($cierre->fecha_pago_cierre)->startOfDay();
+                            $fechaPago  = \Carbon\Carbon::parse($fechaEventoComision)->startOfDay();
                             $diasTransc = (int) $fechaVenc->diffInDays($fechaPago, false);
                             $confGracia = $diasGraciaMap->get((int) $target['rol_id'] . '|' . $tipoMora);
                             if ($confGracia && $diasTransc > 0) {
@@ -3310,6 +3337,7 @@ class ReportesComisionesGenerales extends Component
                 $origenPorFactura[$facturaId] = 'EXCLUIDA';
             }
 
+        $fechaHistorica = $this->expresionFechaCierreHistoricaDetalle();
         $pagosPorFactura = empty($facturaIds)
             ? collect()
             : DB::table('aplicacion_pagos as ap')
@@ -3322,23 +3350,10 @@ class ReportesComisionesGenerales extends Component
                 ->where('ap.estado_cerrado', 2)
                 ->where('ap.saldo', '<=', 0.0001)
                 ->groupBy('ap.factura_id')
-                ->selectRaw('ap.factura_id,
+                ->selectRaw("ap.factura_id,
                              COUNT(DISTINCT ac.id) as cantidad_abonos,
                              MIN(DATE(ac.fecha_pago)) as fecha_primer_abono,
-                             CASE
-                                 WHEN DATE(MAX(ap.fecha_cierre_factura)) > COALESCE(MAX(DATE(ac.fecha_pago)), "1000-01-01")
-                                  AND COALESCE(MAX(ap.total_notas_credito), 0) > 0
-                                  AND EXISTS (
-                                      SELECT 1
-                                      FROM nota_credito nc_cierre
-                                      WHERE nc_cierre.factura_id = ap.factura_id
-                                        AND nc_cierre.estado_nota_id = 1
-                                        AND nc_cierre.estado_rebajado IN (1, 3)
-                                        AND DATE(nc_cierre.fecha_rebajado) = DATE(MAX(ap.fecha_cierre_factura))
-                                  )
-                                     THEN DATE(MAX(ap.fecha_cierre_factura))
-                                 ELSE COALESCE(MAX(DATE(ac.fecha_pago)), DATE(MAX(ap.fecha_cierre_factura)))
-                             END as fecha_cierre')
+                             COALESCE(DATE(MAX(ap.fecha_comision_efectiva)), {$fechaHistorica}) as fecha_cierre")
                 ->get()
                 ->keyBy(fn($row) => (int) $row->factura_id);
 

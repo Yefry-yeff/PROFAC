@@ -1443,6 +1443,8 @@ Route::middleware(['auth:sanctum', 'verified', 'check.password.change'])->group(
 
     Route::get('/reporte/reporteria/consulta/{fecha_inicio}/{fecha_final}', [Reporteria::class,'consulta']);
     Route::get('/reporte/reporteria/productos', [Reporteria::class,'catalogoProductos']);
+    Route::post('/reporte/reporteria/productos-exportar', [Reporteria::class,'exportarCatalogoProductos']);
+    Route::post('/reporte/reporteria/productos-por-bodega', [Reporteria::class,'exportarProductosPorBodega']);
     Route::get('/reporte/reporteria/clientes', [Reporteria::class,'consultaClientes']);
     Route::get('/reporte/productos-sin-imagenes', \App\Livewire\Reportes\ProductosSinImagenes::class);
     Route::get('/reporte/productos-sin-imagenes/datos', [\App\Livewire\Reportes\ProductosSinImagenes::class, 'consulta']);
@@ -1525,6 +1527,7 @@ Route::get('/reporte/ventas-cobros',                                            
 Route::get('/reporte/ventas-cobros/consulta/{vendedorId}/{clienteId}/{mes}/{anio}',                 [ReporteVentasCobros::class, 'consulta']);
 Route::post('/reporte/ventas-cobros/exportar-pdf/{vendedorId}/{clienteId}/{mes}/{anio}',            [ReporteVentasCobros::class, 'exportarPdf'])->name('reporte.ventas_cobros.pdf');
 Route::post('/reporte/ventas-cobros/exportar-excel/{vendedorId}/{clienteId}/{mes}/{anio}',          [ReporteVentasCobros::class, 'exportarExcel'])->name('reporte.ventas_cobros.excel');
+Route::post('/reporte/ventas-cobros/exportar-movimientos',                                           [ReporteVentasCobros::class, 'exportarMovimientos'])->name('reporte.ventas_cobros.movimientos');
 Route::post('/reporte/ventas-cobros/exportar-excel-async/{vendedorId}/{clienteId}/{mes}/{anio}',    [ReporteVentasCobros::class, 'exportarExcelAsync'])->name('reporte.ventas_cobros.excel.async');
 Route::get('/reporte/ventas-cobros/exportar-excel-estado/{token}',                                   [ReporteVentasCobros::class, 'estadoExportExcel'])->name('reporte.ventas_cobros.excel.estado');
 Route::get('/reporte/ventas-cobros/exportar-excel-descargar/{token}',                                [ReporteVentasCobros::class, 'descargarExportExcel'])->name('reporte.ventas_cobros.excel.descargar');

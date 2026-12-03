@@ -10,6 +10,7 @@ use App\Services\Reportes\VentasCobrosPdf;
 use App\Services\Reportes\RetencionPendiente;
 use Maatwebsite\Excel\Facades\Excel;
 use App\Exports\ReporteVentasCobrosExport;
+use App\Exports\ReporteMovimientosActivosExport;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
@@ -1193,6 +1194,161 @@ class ReporteVentasCobros extends Component
         } catch (\Throwable $e) {
             return response()->json(['message' => $e->getMessage()], 500);
         }
+    }
+
+    public function exportarMovimientos(Request $request)
+    {
+        $filtros = $request->validate([
+            'fecha_desde' => ['required', 'date_format:Y-m-d'],
+            'fecha_hasta' => ['required', 'date_format:Y-m-d', 'after_or_equal:fecha_desde'],
+        ], [
+            'fecha_desde.required' => 'Seleccione la fecha Desde.',
+            'fecha_hasta.required' => 'Seleccione la fecha Hasta.',
+            'fecha_hasta.after_or_equal' => 'La fecha Hasta no puede ser anterior a la fecha Desde.',
+        ]);
+
+        try {
+            $movimientos = DB::select("
+                SELECT movimientos.*
+                FROM (
+                    SELECT
+                        CAST(ot.id AS CHAR) AS codigo_movimiento,
+                        ot.aplicacion_pagos_id AS codigo_pago,
+                        f.cai AS factura,
+                        ot.monto,
+                        CASE WHEN ot.tipo_movimiento = 1 THEN 'CARGO' ELSE 'REBAJA' END AS tipo,
+                        COALESCE(NULLIF(TRIM(ot.comentario), ''), 'Sin comentario') AS comentario,
+                        'ACTIVO' AS estado,
+                        COALESCE(u.name, '') AS registrado_por,
+                        DATE_FORMAT(ot.created_at, '%Y-%m-%d') AS fecha_creacion,
+                        DATE_FORMAT(ot.created_at, '%Y-%m-%d %H:%i:%s') AS fecha_registro,
+                        NULL AS comentario_nota_credito
+                    FROM otros_movimientos ot
+                    INNER JOIN aplicacion_pagos ap ON ap.id = ot.aplicacion_pagos_id
+                    INNER JOIN factura f ON f.id = ot.factura_id
+                    LEFT JOIN users u ON u.id = ot.usr_registro
+                    WHERE DATE(f.fecha_emision) BETWEEN ? AND ?
+                        AND ap.estado = 1
+                        AND ot.estado = 1
+
+                    UNION ALL
+
+                    SELECT
+                        CONCAT('NC-LEG-', nc.id) AS codigo_movimiento,
+                        ap.id AS codigo_pago,
+                        f.cai AS factura,
+                        nc.total AS monto,
+                        'REBAJA' AS tipo,
+                        COALESCE(NULLIF(TRIM(nc.comentario), ''), 'Sin comentario') AS comentario,
+                        'ACTIVO' AS estado,
+                        COALESCE(u.name, '') AS registrado_por,
+                        DATE_FORMAT(COALESCE(nc.fecha_rebajado, nc.updated_at), '%Y-%m-%d') AS fecha_creacion,
+                        DATE_FORMAT(COALESCE(nc.fecha_rebajado, nc.updated_at), '%Y-%m-%d %H:%i:%s') AS fecha_registro,
+                        nc.comentario AS comentario_nota_credito
+                    FROM nota_credito nc
+                    INNER JOIN factura f ON f.id = nc.factura_id
+                    INNER JOIN aplicacion_pagos ap
+                        ON ap.id = (
+                            SELECT MAX(ap_legacy.id)
+                            FROM aplicacion_pagos ap_legacy
+                            WHERE ap_legacy.factura_id = nc.factura_id
+                                AND ap_legacy.estado = 1
+                        )
+                    LEFT JOIN users u ON u.id = nc.user_registra_rebaja
+                    WHERE DATE(f.fecha_emision) BETWEEN ? AND ?
+                        AND nc.estado_nota_id = 1
+                        AND nc.estado_rebajado = 1
+                        AND NOT EXISTS (
+                            SELECT 1
+                            FROM nota_credito_creditos ncc_legacy
+                            INNER JOIN nota_credito_movimientos ncm_legacy
+                                ON ncm_legacy.credito_id = ncc_legacy.id
+                                AND ncm_legacy.tipo = 'aplicacion'
+                            WHERE ncc_legacy.nota_credito_id = nc.id
+                        )
+
+                    UNION ALL
+
+                    SELECT
+                        CONCAT('NC-', ncm.id) AS codigo_movimiento,
+                        ncm.aplicacion_pagos_id AS codigo_pago,
+                        fd.cai AS factura,
+                        ncm.monto,
+                        'REBAJA' AS tipo,
+                        CONCAT(
+                            'Nota de crédito ', nc.cai,
+                            ' aplicada a factura ', fd.cai,
+                            CASE
+                                WHEN NULLIF(TRIM(ncm.comentario), '') IS NULL THEN ''
+                                ELSE CONCAT(' - ', ncm.comentario)
+                            END
+                        ) AS comentario,
+                        'ACTIVO' AS estado,
+                        COALESCE(u.name, '') AS registrado_por,
+                        DATE_FORMAT(ncm.fecha_movimiento, '%Y-%m-%d') AS fecha_creacion,
+                        DATE_FORMAT(ncm.created_at, '%Y-%m-%d %H:%i:%s') AS fecha_registro,
+                        nc.comentario AS comentario_nota_credito
+                    FROM nota_credito_movimientos ncm
+                    INNER JOIN nota_credito_creditos ncc ON ncc.id = ncm.credito_id
+                    INNER JOIN nota_credito nc ON nc.id = ncc.nota_credito_id
+                    INNER JOIN aplicacion_pagos ap ON ap.id = ncm.aplicacion_pagos_id
+                    INNER JOIN factura fd ON fd.id = ncm.factura_id
+                    LEFT JOIN users u ON u.id = ncm.users_id
+                    WHERE DATE(fd.fecha_emision) BETWEEN ? AND ?
+                        AND ap.estado = 1
+                        AND ncm.tipo = 'aplicacion'
+                ) AS movimientos
+                ORDER BY movimientos.fecha_registro DESC, movimientos.codigo_movimiento DESC
+            ", [
+                $filtros['fecha_desde'], $filtros['fecha_hasta'],
+                $filtros['fecha_desde'], $filtros['fecha_hasta'],
+                $filtros['fecha_desde'], $filtros['fecha_hasta'],
+            ]);
+
+            foreach ($movimientos as $movimiento) {
+                if ($movimiento->comentario_nota_credito !== null) {
+                    $movimiento->comentario = $this->formatearComentarioMovimientoNotaCredito(
+                        $movimiento->comentario_nota_credito
+                    );
+                }
+                unset($movimiento->comentario_nota_credito);
+            }
+
+            return Excel::download(
+                new ReporteMovimientosActivosExport(
+                    $movimientos,
+                    $filtros['fecha_desde'],
+                    $filtros['fecha_hasta'],
+                    Auth::user()?->name ?? 'Sistema'
+                ),
+                'ReporteMovimientos_' . $filtros['fecha_desde'] . '_al_' . $filtros['fecha_hasta'] . '.xlsx'
+            );
+        } catch (\Throwable $e) {
+            report($e);
+            return response()->json([
+                'message' => 'No se pudo generar el reporte de movimientos.',
+            ], 500);
+        }
+    }
+
+    private function formatearComentarioMovimientoNotaCredito(?string $comentario): string
+    {
+        $comentario = trim((string) $comentario);
+        if ($comentario === '') {
+            return 'Sin comentario';
+        }
+
+        $datos = json_decode($comentario, true);
+        if (!is_array($datos)) {
+            return $comentario;
+        }
+
+        $partes = array_values(array_unique(array_filter([
+            trim((string) ($datos['descripcion'] ?? '')),
+            trim((string) ($datos['notas'] ?? '')),
+        ])));
+
+        return $partes ? implode(' - ', $partes) : 'Sin comentario';
     }
 
     public function exportarExcelAsync(Request $request, $vendedorId = null, $clienteId = null, $mes = null, $anio = null)

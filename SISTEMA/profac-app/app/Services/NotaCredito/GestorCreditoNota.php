@@ -3,6 +3,7 @@
 namespace App\Services\NotaCredito;
 
 use App\Services\Comisiones\AplicadorRetencionesMora;
+use App\Services\Comisiones\FechaEfectivaComision;
 use App\Services\Comisiones\GeneradorFacturasComision;
 use App\Services\Comisiones\ProcesadorComisiones;
 use Illuminate\Support\Facades\DB;
@@ -94,6 +95,9 @@ class GestorCreditoNota
                 throw new RuntimeException('La nota de crédito no está disponible.');
             }
 
+            $fechaCreacionNota = (string) DB::table('nota_credito')
+                ->where('id', $notaCreditoId)
+                ->value('created_at');
             $disponible = round((float) $credito->saldo_disponible, 2);
             if ($disponible <= 0) {
                 throw new RuntimeException('La nota de crédito ya no tiene saldo disponible.');
@@ -171,10 +175,16 @@ class GestorCreditoNota
                     );
 
                     if ($nuevoSaldo <= 0.005) {
+                        $periodoComision = app(FechaEfectivaComision::class)->marcarCierre(
+                            (int) $cuenta->id,
+                            FechaEfectivaComision::ORIGEN_NOTA_CREDITO,
+                            $fechaCreacionNota
+                        );
                         $generadas = $this->generarComisionesPorCierre(
                             (int) $cuenta->factura_id,
                             (int) $cuenta->id,
-                            now()->toDateString()
+                            $periodoComision['efectiva']->toDateString(),
+                            $periodoComision['evento']->toDateString()
                         );
                         $comisionesGeneradas = array_merge($comisionesGeneradas, $generadas);
 
@@ -296,6 +306,9 @@ class GestorCreditoNota
                 throw new RuntimeException('La nota de crédito no está disponible.');
             }
 
+            $fechaCreacionNota = (string) DB::table('nota_credito')
+                ->where('id', $notaCreditoId)
+                ->value('created_at');
             $disponible = round((float) $credito->saldo_disponible, 2);
             $this->registrarAsientoEmision($notaCreditoId, $usuarioId);
 
@@ -370,12 +383,18 @@ class GestorCreditoNota
                 );
 
                 if ($nuevoSaldo <= 0.005) {
+                    $periodoComision = app(FechaEfectivaComision::class)->marcarCierre(
+                        (int) $cuenta->id,
+                        FechaEfectivaComision::ORIGEN_NOTA_CREDITO,
+                        $fechaCreacionNota
+                    );
                     $comisionesGeneradas = array_merge(
                         $comisionesGeneradas,
                         $this->generarComisionesPorCierre(
                             (int) $cuenta->factura_id,
                             (int) $cuenta->id,
-                            now()->toDateString()
+                            $periodoComision['efectiva']->toDateString(),
+                            $periodoComision['evento']->toDateString()
                         )
                     );
                 }
@@ -419,17 +438,22 @@ class GestorCreditoNota
         return DB::transactionLevel() ? $operacion() : DB::transaction($operacion, 3);
     }
 
-    private function generarComisionesPorCierre(int $facturaId, int $aplicacionPagoId, string $fechaCierre): array
+    private function generarComisionesPorCierre(
+        int $facturaId,
+        int $aplicacionPagoId,
+        string $fechaComision,
+        ?string $fechaMora = null
+    ): array
     {
         $comisiones = app(GeneradorFacturasComision::class)
-            ->generar($facturaId, $aplicacionPagoId, $fechaCierre);
+            ->generar($facturaId, $aplicacionPagoId, $fechaComision);
 
         if (empty($comisiones)) {
             return [];
         }
 
         $comisiones = app(AplicadorRetencionesMora::class)
-            ->aplicar($comisiones, $facturaId, $fechaCierre);
+            ->aplicar($comisiones, $facturaId, $fechaMora ?? $fechaComision);
         $procesador = app(ProcesadorComisiones::class);
 
         foreach ($comisiones as $comision) {

@@ -2,9 +2,13 @@
 
 namespace App\Livewire\Reportes;
 
+use App\Exports\CatalogoProductosExport;
+use App\Exports\ProductosPorBodegaExport;
+use App\Services\Reportes\CatalogoProductosService;
 use Livewire\Component;
 
 
+use Illuminate\Database\Query\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\DB;
@@ -14,6 +18,7 @@ use Auth;
 use Validator;
 use PDF;
 use Luecano\NumeroALetras\NumeroALetras;
+use Maatwebsite\Excel\Facades\Excel;
 
 use App\Models\ModelFactura;
 use App\Models\ModelCAI;
@@ -115,48 +120,21 @@ class Reporteria extends Component
 
     }
 
-    public function catalogoProductos(){
+    public function catalogoProductos(Request $request, CatalogoProductosService $catalogo){
         try {
+            $consulta = $catalogo->query();
+            $tabla = Datatables::of($consulta)
+                ->filter(function (Builder $query) use ($catalogo, $request) {
+                    $catalogo->aplicarBusquedaGlobal($query, $request->input('search.value'));
+                });
 
+            foreach (CatalogoProductosService::COLUMNAS as $indice => $columna) {
+                $tabla->filterColumn($columna, function (Builder $query, string $valor) use ($catalogo, $indice) {
+                    $catalogo->aplicarFiltroColumna($query, $indice, $valor);
+                });
+            }
 
-
-            $consulta = DB::SELECT("
-                select
-                    A.id as 'CODIGO',
-                    A.codigo_barra AS 'CODIGO DE BARRA',
-                    A.nombre AS 'PRODUCTO',
-                    marca.nombre as 'MARCA',
-                    ##A.descripcion,
-                    IF (A.isv = 0, 'NO', 'SI') as 'ISV',
-                    CA.descripcion as 'CATEGORIA',
-                    B.descripcion as 'SUB CATEGORIA',
-                    @existenciaCompra := IFNULL (
-                        ( select sum(cantidad_disponible) from recibido_bodega inner join compra on recibido_bodega.compra_id = compra.id where compra.estado_compra_id = 1 and producto_id = A.id), 0 ) as 'EXISTENCIA POR COMPRA',
-                    @existenciaAjuste := IFNULL (
-                        ( select sum(cantidad_disponible) from recibido_bodega G where G.compra_id is null and G.cantidad_disponible <> 0 and G.producto_id = A.id ), 0
-                    ) as 'EXISTENCIA POR AJUSTE',
-                    FORMAT(
-                        @existenciaCompra + @existenciaAjuste,
-                        0
-                    ) as 'EXISTENCIA TOTAL',
-                    A.precio_base as 'PRECIO BASE'
-                    from
-                    producto A
-                    inner join sub_categoria B on A.sub_categoria_id = B.id
-                    inner join categoria_producto CA on CA.id = B.categoria_producto_id
-                    inner join marca on marca.id = A.marca_id
-                    order by
-                    A.created_at DESC
-
-            ");
-
-
-            //dd($consulta);
-
-
-            return Datatables::of($consulta)
-            ->rawColumns([])
-            ->make(true);
+            return $tabla->toJson();
 
         } catch (QueryException $e) {
             return response()->json([
@@ -166,6 +144,48 @@ class Reporteria extends Component
 
         }
 
+    }
+
+    public function exportarCatalogoProductos(Request $request, CatalogoProductosService $catalogo)
+    {
+        $filtros = $this->validarFiltrosCatalogo($request);
+        $consulta = $catalogo->query();
+        $catalogo->aplicarBusquedaGlobal($consulta, $filtros['busqueda'] ?? null);
+        $catalogo->aplicarFiltrosColumnas($consulta, $filtros['columnas'] ?? []);
+
+        return Excel::download(
+            new CatalogoProductosExport($consulta),
+            'CATALOGO_PRODUCTOS_' . now()->format('Y-m-d_H-i-s') . '.xlsx'
+        );
+    }
+
+    public function exportarProductosPorBodega(Request $request, CatalogoProductosService $catalogo)
+    {
+        $filtros = $this->validarFiltrosCatalogo($request);
+        $consulta = $catalogo->query();
+        $catalogo->aplicarBusquedaGlobal($consulta, $filtros['busqueda'] ?? null);
+        $catalogo->aplicarFiltrosColumnas($consulta, $filtros['columnas'] ?? []);
+        $productoIds = $consulta
+            ->pluck('catalogo.CODIGO')
+            ->map(fn ($id) => (int) $id)
+            ->values()
+            ->all();
+
+        abort_if($productoIds === [], 422, 'No hay productos que coincidan con los filtros aplicados.');
+
+        return Excel::download(
+            new ProductosPorBodegaExport($productoIds),
+            'Productos_por_Bodega_' . now()->format('Y-m-d_H-i-s') . '.xlsx'
+        );
+    }
+
+    private function validarFiltrosCatalogo(Request $request): array
+    {
+        return $request->validate([
+            'busqueda' => ['nullable', 'string', 'max:200'],
+            'columnas' => ['nullable', 'array', 'max:9'],
+            'columnas.*' => ['nullable', 'string', 'max:200'],
+        ]);
     }
 
     public function consultaClientes(){

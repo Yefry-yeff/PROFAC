@@ -332,7 +332,7 @@
                             </div>
                             @if($traslados)
                                 <div class="alert alert-warning">
-                                    @foreach($traslados as $traslado)<p>Pago #{{ $traslado['pago'] }}: período {{ $traslado['original'] }} conciliado. Comisión trasladada a {{ $traslado['asignado'] }}; se conserva la fecha original del depósito.</p>@endforeach
+                                    @foreach($traslados as $traslado)<p>Pago #{{ $traslado['pago'] }}: el período de identificación {{ $traslado['original'] }} está conciliado. Comisión trasladada a {{ $traslado['asignado'] }}; se conserva la fecha original del depósito para auditoría.</p>@endforeach
                                     <label><input type="checkbox" wire:model.live="confirmarPeriodo"> Confirmo el traslado de comisiones al período abierto indicado.</label>
                                 </div>
                             @endif

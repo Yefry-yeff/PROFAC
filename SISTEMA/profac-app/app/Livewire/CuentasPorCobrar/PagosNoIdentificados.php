@@ -337,7 +337,7 @@ class PagosNoIdentificados extends Component
             if ($monto > 0 && $monto <= $total) {
                 $distribucion = $servicio->distribuir(collect($this->origenes)->map(fn ($p) => (object) $p), $monto);
                 foreach ($distribucion as $linea) {
-                    $periodo = $servicio->periodo($linea['pago']->fecha_pago);
+                    $periodo = $servicio->periodo(now()->toDateString());
                     if ($periodo['original'] !== $periodo['asignado']) {
                         $traslados[] = ['pago' => $linea['pago']->id] + $periodo;
                     }

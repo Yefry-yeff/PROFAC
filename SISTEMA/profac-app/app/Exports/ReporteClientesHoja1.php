@@ -67,45 +67,105 @@ class ReporteClientesHoja1 implements FromArray, WithTitle, WithStyles, WithDraw
 
         // Data rows
         foreach ($this->rows as $r) {
-            $out[] = [
-                $r->item,
-                $r->anio_ingreso,
-                $r->vendedor,
-                $r->cliente,
-                $r->codigo,
-                $r->solicitud_credito,
-                $r->condiciones_credito,
-                $r->doc_escritura,
-                $r->doc_dni,
-                $r->doc_rtn,
-                $r->doc_permiso,
-                $r->anio_operacion,
-                $r->doc_croquis,
-                $r->ref_bancarias,
-                $r->ref_comerciales,
-                $r->ref_referencias,
-                $r->ref_tiempo_relacion,
-                $r->ref_tiempo_credito,
-                $r->ref_limite_credito ? (float) $r->ref_limite_credito : '',
-                $r->metodo_pago,
-                $r->confirmacion,
-                $r->obs_referencias,
-                $r->fecha_validacion_ref ? date('d/m/Y', strtotime($r->fecha_validacion_ref)) : '',
-                $r->realizo,
-                $r->letra_cambio,
-                $r->aval_solidario,
-                $r->doc_contrato,
-                $r->doc_fotos,
-                $r->estado_cliente,
-                $r->monto_credito > 0 ? (float) $r->monto_credito : '',
-                $r->plazo_credito  > 0 ? (int)   $r->plazo_credito  : '',
-                $r->observaciones,
-                $r->autorizado_gerencia,
-                $r->fecha_notif_limite ? date('d/m/Y', strtotime($r->fecha_notif_limite)) : '',
-            ];
+            foreach ($this->referenciasDelCliente($r) as $referencia) {
+                $out[] = $this->filaCliente($r, $referencia);
+            }
         }
 
         return $out;
+    }
+
+    private function referenciasDelCliente(object $cliente): array
+    {
+        $referencias = json_decode((string) $cliente->ref_referencias, true);
+        if (!is_array($referencias)) {
+            return [null];
+        }
+
+        $referencias = array_values(array_filter($referencias, 'is_array'));
+
+        return $referencias ?: [[]];
+    }
+
+    private function filaCliente(object $r, ?array $referencia): array
+    {
+        $esReferenciaNueva = $referencia !== null;
+        $nombreReferencia = $esReferenciaNueva ? ($referencia['comentario'] ?? '') : $r->ref_referencias;
+        $tiempoRelacion = $esReferenciaNueva ? ($referencia['tiempo_relacion'] ?? '') : $r->ref_tiempo_relacion;
+        $tiempoCredito = $esReferenciaNueva ? ($referencia['tiempo_credito'] ?? '') : $r->ref_tiempo_credito;
+        $limiteCredito = $esReferenciaNueva ? ($referencia['limite_credito'] ?? '') : $r->ref_limite_credito;
+        $observacionesReferencia = $esReferenciaNueva ? ($referencia['observaciones'] ?? '') : $r->obs_referencias;
+
+        return [
+            $r->item,
+            $r->anio_ingreso,
+            $r->vendedor,
+            $r->cliente,
+            $r->codigo,
+            $r->solicitud_credito,
+            $r->condiciones_credito,
+            $r->doc_escritura,
+            $r->doc_dni,
+            $r->doc_rtn,
+            $r->doc_permiso,
+            $r->anio_operacion,
+            $r->doc_croquis,
+            $r->ref_bancarias,
+            $r->ref_comerciales,
+            $nombreReferencia,
+            $tiempoRelacion,
+            $tiempoCredito,
+            $this->normalizarMonto($limiteCredito),
+            $r->metodo_pago,
+            $r->confirmacion,
+            $observacionesReferencia,
+            $r->fecha_validacion_ref ? date('d/m/Y', strtotime($r->fecha_validacion_ref)) : '',
+            $r->realizo,
+            $r->letra_cambio,
+            $r->aval_solidario,
+            $r->doc_contrato,
+            $r->doc_fotos,
+            $r->estado_cliente,
+            $r->monto_credito > 0 ? (float) $r->monto_credito : '',
+            $r->plazo_credito > 0 ? (int) $r->plazo_credito : '',
+            $r->observaciones,
+            $r->autorizado_gerencia,
+            $r->fecha_notif_limite ? date('d/m/Y', strtotime($r->fecha_notif_limite)) : '',
+        ];
+    }
+
+    private function normalizarMonto(mixed $monto): float|string
+    {
+        $valor = preg_replace('/[^\d,.\-]/', '', trim((string) $monto));
+        if ($valor === '' || $valor === '-') {
+            return '';
+        }
+
+        $ultimaComa = strrpos($valor, ',');
+        $ultimoPunto = strrpos($valor, '.');
+        $separadorDecimal = false;
+
+        if ($ultimaComa !== false && $ultimoPunto !== false) {
+            $separadorDecimal = $ultimaComa > $ultimoPunto ? ',' : '.';
+        } elseif ($ultimaComa !== false || $ultimoPunto !== false) {
+            $separador = $ultimaComa !== false ? ',' : '.';
+            $ultimaPosicion = strrpos($valor, $separador);
+            $digitosDecimales = strlen($valor) - $ultimaPosicion - 1;
+            if ($digitosDecimales >= 1 && $digitosDecimales <= 2) {
+                $separadorDecimal = $separador;
+            }
+        }
+
+        if ($separadorDecimal !== false) {
+            $posicionDecimal = strrpos($valor, $separadorDecimal);
+            $entero = preg_replace('/[,.]/', '', substr($valor, 0, $posicionDecimal));
+            $decimales = preg_replace('/[,.]/', '', substr($valor, $posicionDecimal + 1));
+            $valor = $entero . '.' . $decimales;
+        } else {
+            $valor = str_replace([',', '.'], '', $valor);
+        }
+
+        return is_numeric($valor) ? (float) $valor : '';
     }
 
     public function drawings(): \PhpOffice\PhpSpreadsheet\Worksheet\BaseDrawing|array
@@ -203,7 +263,7 @@ class ReporteClientesHoja1 implements FromArray, WithTitle, WithStyles, WithDraw
                     foreach ($currencyCols as $c) {
                         $val = $sheet->getCell("{$c}{$row}")->getValue();
                         if ($val !== '' && $val !== null) {
-                            $sheet->getStyle("{$c}{$row}")->getNumberFormat()->setFormatCode('"L" #,##0.00');
+                            $sheet->getStyle("{$c}{$row}")->getNumberFormat()->setFormatCode('"L." #,##0.00');
                         }
                     }
 
