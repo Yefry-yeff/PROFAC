@@ -860,6 +860,24 @@ class PosIntegrationIsolatedTest extends TestCase
         $this->assertSame(7, (int) $profile->store_id);
     }
 
+    public function test_connections_page_reports_missing_settings_or_runtime(): void
+    {
+        $this->installProfiles();
+        $allowed = true;
+        $this->settingsUser($allowed);
+
+        DB::table('integration_runtime')->where('id', 1)->delete();
+        $this->get('/configuracion/api-paperland')->assertStatus(503)
+            ->assertSee('Configuración o identidad de integración no disponible');
+        $this->getJson('/configuracion/api-paperland')->assertStatus(503)
+            ->assertJsonPath('message', 'Configuración o identidad de integración no disponible. Revise la instalación y restaure los datos antes de continuar.');
+
+        (require database_path('migrations/2026_11_24_220000_create_paperland_connection_runtime.php'))->up();
+        DB::table('integration_settings')->where('id', 1)->delete();
+        $this->getJson('/configuracion/api-paperland')->assertStatus(503)
+            ->assertJsonPath('message', 'Configuración o identidad de integración no disponible. Revise la instalación y restaure los datos antes de continuar.');
+    }
+
     public function test_profiles_activate_only_verified_peer_and_preserve_secret_and_permissions(): void
     {
         $this->installProfiles();

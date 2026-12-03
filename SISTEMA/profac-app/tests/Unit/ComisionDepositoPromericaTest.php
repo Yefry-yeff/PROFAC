@@ -114,6 +114,8 @@ class ComisionDepositoPromericaTest extends TestCase
 
     public function test_promerica_net_movement_uses_principal_plus_three_percent_less_bank_fee(): void
     {
+        $this->assertTrue(ComisionDepositoPromerica::esPaperland(' PROMERICA PAPERLAND '));
+        $this->assertFalse(ComisionDepositoPromerica::esPaperland(null));
         $promerica = ComisionDepositoPromerica::desgloseLibroCobros(31693, false);
         $paperland = ComisionDepositoPromerica::desgloseLibroCobros(31693, true);
 
@@ -121,5 +123,6 @@ class ComisionDepositoPromericaTest extends TestCase
         $this->assertSame(849, $promerica['comision_banco']);
         $this->assertSame(31795, $promerica['monto_movimiento']);
         $this->assertSame(31242, $paperland['monto_movimiento']);
+        $this->assertSame(0, ComisionDepositoPromerica::desgloseLibroCobros(null, true)['monto_movimiento']);
     }
 }

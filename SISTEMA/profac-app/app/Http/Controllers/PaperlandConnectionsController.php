@@ -32,6 +32,16 @@ class PaperlandConnectionsController extends Controller
             ->orderBy('name')->get();
         $settings = DB::table('integration_settings')->where('id', 1)->select('enabled', 'connection_id')->first();
         $runtime = DB::table('integration_runtime')->where('id', 1)->first();
+        if (!$settings || !$runtime) {
+            \Log::error('Integración POS: faltan los registros de configuración o identidad.', [
+                'settings_missing' => !$settings,
+                'runtime_missing' => !$runtime,
+            ]);
+            $message = 'Configuración o identidad de integración no disponible. Revise la instalación y restaure los datos antes de continuar.';
+            return $request->expectsJson()
+                ? $this->json(['message' => $message], 503)
+                : response($message, 503)->header('Cache-Control', 'no-store, private');
+        }
         $operations = DB::table('integration_operations')->select('id', 'connection_id', 'action', 'requested_by', 'status', 'started_at', 'finished_at', 'output', 'error')
             ->orderByDesc('created_at')->limit(30)->get();
         $outbox = DB::table('pos_integration_outbox')->select('status', DB::raw('COUNT(*) as total'))->groupBy('status')->pluck('total', 'status');
