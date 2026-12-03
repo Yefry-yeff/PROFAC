@@ -64,7 +64,6 @@ class LitsadoFacturasEstatalVendedor extends Component
 
             $saldosCorreo = app(\App\Services\SaldoCobro::class)->pendientes()
                 ->whereIn('f.id', collect($listaFacturas)->pluck('id'))->pluck('saldo', 'f.id');
-            
             return Datatables::of($listaFacturas)
             ->addColumn('opciones', function ($listaFacturas) use ($saldosCorreo) {
 
@@ -102,12 +101,12 @@ class LitsadoFacturasEstatalVendedor extends Component
                             </li>
 
 
+
                             <li>
                             <a class="dropdown-item" target="_blank"  href="/factura/cooporativo/'.$listaFacturas->id.'"> <i class="fa-solid fa-print text-info"></i> Imprimir Factura </a>
                             </li>
 
                             '.app(\App\Services\SaldoCobro::class)->opcionFactura((int) $listaFacturas->id, $saldosCorreo->has($listaFacturas->id)).'
-                            
                         </ul>
                     </div>';
                 }
