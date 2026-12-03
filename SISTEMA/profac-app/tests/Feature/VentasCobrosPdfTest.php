@@ -147,6 +147,192 @@ class VentasCobrosPdfTest extends TestCase
         $this->assertSame([], $reporte->buildExcelRowsFromPayload([]));
     }
 
+    public function test_expediente_no_duplica_la_nota_aplicada_a_su_factura_origen(): void
+    {
+        DB::shouldReceive('selectOne')->twice()->andReturn(
+            (object) ['total_factura' => 49933],
+            null
+        );
+        DB::shouldReceive('select')->once()->withArgs(function ($sql, $bindings) {
+            return str_contains($sql, 'AND nc.factura_id <> m.factura_id')
+                && str_contains($sql, "THEN 'NOTA_CREDITO_APLICACION_MISMA_FACTURA'")
+                && $bindings === array_fill(0, 9, 28491);
+        })->andReturn([
+            (object) ['tipo' => 'VENTA', 'monto' => 49933],
+            (object) [
+                'tipo' => 'NOTA_CREDITO_EMISION',
+                'monto' => 49933,
+                'descripcion' => 'Nota emitida',
+                'comentario_nota_credito' => 'Cliente solicitó cambiar la fecha',
+            ],
+            (object) ['tipo' => 'NOTA_CREDITO_APLICACION_MISMA_FACTURA', 'monto' => 49933],
+        ]);
+
+        $response = app(ReporteVentasCobros::class)->expediente(Request::create('/'), 28491);
+        $data = $response->getData(true);
+
+        $this->assertSame([
+            'VENTA',
+            'NOTA_CREDITO_EMISION',
+            'NOTA_CREDITO_APLICACION_MISMA_FACTURA',
+        ], array_column($data['movimientos'], 'tipo'));
+        $this->assertStringContainsString(
+            'Comentario: Cliente solicitó cambiar la fecha',
+            $data['movimientos'][1]['descripcion']
+        );
+        $this->assertSame(0.0, (float) $data['movimientos'][2]['saldo_resultante']);
+        $this->assertSame(0.0, (float) $data['saldo_final']);
+    }
+
+    public function test_kpis_no_cuentan_dos_veces_la_nota_aplicada_a_su_factura_origen(): void
+    {
+        DB::shouldReceive('selectOne')->once()->withArgs(function ($sql) {
+            return str_contains($sql, 'nc.factura_id <> ncm.factura_id')
+                && str_contains($sql, 'AS total_disminucion_factura');
+        })->andReturn((object) [
+            'total_facturas' => 1,
+            'total_facturado' => 49933,
+            'total_aumento_factura' => 0,
+            'total_disminucion_factura' => 49933,
+            'total_cobrado' => 0,
+            'total_pendiente' => 0,
+            'total_vencido' => 0,
+            'facturas_pagadas' => 1,
+            'facturas_pendientes' => 0,
+            'facturas_vencidas' => 0,
+        ]);
+
+        $response = app(ReporteVentasCobros::class)->kpis(Request::create('/?factura=43407'));
+        $kpis = $response->getData(true)['kpis'];
+
+        $this->assertSame(49933.0, (float) $kpis['total_disminucion_factura']);
+        $this->assertSame(0.0, (float) $kpis['total_cobrado']);
+        $this->assertSame(0.0, (float) $kpis['total_pendiente']);
+    }
+
+    public function test_fila_del_reporte_muestra_solo_abonos_en_total_pagado(): void
+    {
+        DB::shouldReceive('selectOne')->once()->andReturn((object) ['cnt' => 1]);
+        DB::shouldReceive('select')->once()->withArgs(function ($sql) {
+            return str_contains($sql, 'SUM(acp.monto_abonado)')
+                && !str_contains($sql, 'THEN GREATEST(COALESCE(f.total,0) - COALESCE(apc.saldo,0), 0)');
+        })->andReturn([
+            (object) [
+                'factura_id' => 28491,
+                'numero_secuencia_cai' => 43407,
+                'total' => 49933,
+                'monto_pagado' => 0,
+                'saldo_pendiente' => 0,
+                'estado_f01' => 'ACTIVA',
+                'isv' => 6513,
+                'retencion_marcada_pendiente' => 0,
+            ],
+        ]);
+
+        $response = app(ReporteVentasCobros::class)->consultaDatos(
+            Request::create('/?draw=1&start=0&length=25&factura=43407')
+        );
+        $row = $response->getData(true)['data'][0];
+
+        $this->assertSame(0.0, (float) $row['monto_pagado']);
+        $this->assertSame(0.0, (float) $row['saldo_pendiente']);
+    }
+
+    public function test_consultas_de_movimientos_excel_distinguen_aplicacion_en_factura_origen(): void
+    {
+        $validarSql = function ($sql) {
+            return str_contains($sql, 'nc.factura_id <> m.factura_id')
+                && str_contains($sql, "THEN 'NOTA_CREDITO_APLICACION_MISMA_FACTURA'")
+                && str_contains($sql, "ELSE 'NOTA_CREDITO_APLICACION'")
+                && !str_contains($sql, 'comentario_nota_credito');
+        };
+        DB::shouldReceive('select')->once()->withArgs(function ($sql, $bindings) use ($validarSql) {
+            return $validarSql($sql) && $bindings === [];
+        })->andReturn([
+            (object) [
+                'tipo' => 'NOTA_CREDITO_EMISION',
+                'factura_id' => 28491,
+                'descripcion' => 'Nota emitida',
+            ],
+        ]);
+        DB::shouldReceive('select')->once()->withArgs(function ($sql) use ($validarSql) {
+            return $validarSql($sql);
+        })->andReturn([
+            (object) [
+                'tipo' => 'NOTA_CREDITO',
+                'factura_id' => 28491,
+                'descripcion' => 'Recibida de la factura origen',
+            ],
+        ]);
+
+        $reporte = app(ReporteVentasCobros::class);
+        $porPayload = $reporte->buildExcelMovimientosFromPayload([]);
+        $porIds = $reporte->buildExcelMovimientosFromFacturaIds([28491]);
+
+        $this->assertSame('Nota emitida', $porPayload[28491][0]->descripcion);
+        $this->assertSame('Recibida de la factura origen', $porIds[28491][0]->descripcion);
+    }
+
+    public function test_comentario_json_de_nota_se_agrega_al_movimiento_visual(): void
+    {
+        $movimiento = (object) [
+            'tipo' => 'NOTA_CREDITO_EMISION',
+            'descripcion' => 'Nota emitida',
+            'comentario_nota_credito' => json_encode([
+                'descripcion' => 'Anulación',
+                'notas' => 'Cambio de fecha solicitado',
+            ]),
+        ];
+        $agregarComentario = new \ReflectionMethod(
+            ReporteVentasCobros::class,
+            'agregarComentarioNotaCreditoMovimiento'
+        );
+        $agregarComentario->invoke(app(ReporteVentasCobros::class), $movimiento);
+
+        $this->assertSame(
+            'Nota emitida | Comentario: Anulación - Cambio de fecha solicitado',
+            $movimiento->descripcion
+        );
+        $this->assertFalse(property_exists($movimiento, 'comentario_nota_credito'));
+    }
+
+    public function test_aplicacion_a_la_misma_factura_no_duplica_el_saldo_en_excel(): void
+    {
+        $movimientos = [
+            1 => [
+                (object) [
+                    'tipo' => 'NOTA_CREDITO_EMISION', 'monto' => 49933,
+                    'fecha' => '2026-08-14', 'documento' => 'NC-1',
+                    'descripcion' => 'Nota emitida',
+                ],
+                (object) [
+                    'tipo' => 'NOTA_CREDITO_APLICACION_MISMA_FACTURA', 'monto' => 49933,
+                    'fecha' => '2026-08-14', 'documento' => 'NC-1',
+                    'descripcion' => 'Aplicada automáticamente a esta factura',
+                ],
+            ],
+        ];
+        $row = $this->row([
+            'factura_id' => 1,
+            'total' => 49933,
+            'pagos_directos' => 0,
+            'saldo_pendiente' => 0,
+        ]);
+
+        $rows = (new ReporteVentasCobrosHoja([$row], 'Sistema', $movimientos))->array();
+        $this->assertSame(-49933.0, (float) $rows[4][19]);
+        $this->assertSame('', $rows[4][20]);
+        $this->assertSame(0.0, (float) $rows[4][22]);
+
+        $aplicaciones = array_values(array_filter($rows, function ($row) {
+            return ($row[7] ?? '') === 'Aplicacion de Nota de Credito en la misma factura';
+        }));
+        $this->assertCount(1, $aplicaciones);
+        $this->assertSame('', $aplicaciones[0][19]);
+        $this->assertSame('', $aplicaciones[0][20]);
+        $this->assertStringContainsString('49,933.00', $aplicaciones[0][9]);
+    }
+
     public function test_logo_conserva_proporcion_y_no_se_superpone_al_encabezado(): void
     {
         $dompdf = app(Dompdf::class);
