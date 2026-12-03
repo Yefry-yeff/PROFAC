@@ -1,6 +1,6 @@
 # Continuidad del módulo de auditoría de inventario
 
-Última actualización: 21 de noviembre de 2026.
+Última actualización: 3 de diciembre de 2026.
 
 ## Cómo retomar el trabajo
 
@@ -24,11 +24,14 @@ controlado de productos. Los reportes principales son:
 
 ## Universo de productos
 
-- El universo actual contiene 84 productos.
+- El universo actual contiene 88 productos.
 - La fuente única es `ConsultaComprasVentas::PRODUCTOS_AUDITADOS`.
 - El producto 1960 fue agregado después de detectar una omisión.
+- El producto 1944 fue agregado después de detectar que sus movimientos estaban sincronizados pero
+  quedaban fuera de la pantalla y los Excel por no pertenecer al universo configurado.
+- Los productos 5523, 4359 y 4358 fueron agregados posteriormente por solicitud del usuario.
 - El producto 4591 ya está incluido.
-- Los Excel por producto deben contener exactamente 84 hojas.
+- Los Excel por producto deben contener exactamente 88 hojas.
 - El producto 8069 no tiene movimientos dentro del período 2022-2025 y su hoja puede quedar en cero.
 
 ## Período de los Excel Kardex
@@ -192,7 +195,7 @@ Casos verificados:
 
 ## Producto 4591
 
-- Ya pertenece al universo de 84 productos.
+- Ya pertenece al universo de 88 productos.
 - Última generación validada:
   - 4 movimientos en Facturas A.
   - 1 movimiento en Facturas B.
@@ -232,8 +235,8 @@ Una sincronización incremental inmediatamente posterior produjo cero cambios, c
 
 ## Validaciones realizadas
 
-- 84 productos exactos en los Excel.
-- 84 hojas únicas en cada libro por producto.
+- 88 productos exactos en los Excel.
+- 88 hojas únicas en cada libro por producto.
 - Encabezados y posiciones de columnas validados.
 - Totales consolidados reconciliados.
 - Sin saldos negativos después del ajuste compensatorio.

@@ -7,6 +7,18 @@ use PHPUnit\Framework\TestCase;
 
 class ConsultaComprasVentasTest extends TestCase
 {
+    public function test_universo_incluye_productos_requeridos_y_no_tiene_duplicados(): void
+    {
+        $productos = ConsultaComprasVentas::PRODUCTOS_AUDITADOS;
+
+        $this->assertContains(1944, $productos);
+        $this->assertContains(4358, $productos);
+        $this->assertContains(4359, $productos);
+        $this->assertContains(5523, $productos);
+        $this->assertCount(88, $productos);
+        $this->assertCount(88, array_unique($productos));
+    }
+
     public function test_normaliza_filtros_permitidos(): void
     {
         $filtros = (new ConsultaComprasVentas)->filtros([
