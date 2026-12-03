@@ -21,6 +21,7 @@ use App\Services\Expo\SaldoLineasOferta;
 use App\Services\Expo\SeccionadorOfertaExpo;
 use App\Support\ExpoConfig;
 use App\Support\FacturasFlujo;
+use App\Support\RevisionOferta;
 
 /**
  * Modal reutilizable "Flujo del Pedido".
@@ -191,9 +192,14 @@ class ModalFlujoPedido extends Component
             ? DB::table('flujo as f')
                 ->leftJoin('tipos_tramites as tt', 'tt.id', '=', 'f.tipo_tramite_id')
                 ->where('f.id', $this->flujoId)
-                ->select('f.tipo_tramite_id', 'tt.nombre as tramite_nombre')
+                ->select(
+                    'f.tipo_tramite_id', 'tt.nombre as tramite_nombre',
+                    'f.archivo_orden_compra', 'f.archivo_forma_f01'
+                )
                 ->first()
             : null;
+        $this->pedidoData['archivo_orden_compra'] = $flujoInfo->archivo_orden_compra ?? null;
+        $this->pedidoData['archivo_forma_f01'] = $flujoInfo->archivo_forma_f01 ?? null;
         $tramiteStepMap = [
             1  => 'pedido',
             2  => 'ofertas',
@@ -372,6 +378,8 @@ class ModalFlujoPedido extends Component
             'registrado_por' => null,
             'total_ofertas'  => $totalOfertas,
             'has_ganadora'   => $hasGanadora,
+            'archivo_orden_compra' => $flujo->archivo_orden_compra ?? null,
+            'archivo_forma_f01' => $flujo->archivo_forma_f01 ?? null,
             'sin_pedido'     => true,   // ← indica que no tiene pedido vinculado
         ];
 
@@ -2270,6 +2278,7 @@ class ModalFlujoPedido extends Component
 
         DB::beginTransaction();
         try {
+            DB::table('flujo')->where('id', $this->flujoId)->lockForUpdate()->first();
             if ($this->tieneFacturasVigentes()) {
                 throw new \RuntimeException('Debe anular todas las facturas del flujo antes de quitar la oferta ganadora.');
             }
@@ -2280,6 +2289,8 @@ class ModalFlujoPedido extends Component
                 ->where('tipo_tramite_id', 2)
                 ->where('tramite_id', $cotizacionId)
                 ->update(['observaciones' => 'QuitadaGanadora: ' . $motivo, 'updated_at' => now()]);
+
+            RevisionOferta::cerrar((int) $this->flujoId, $cotizacionId, $motivo);
 
             // 2. Auditoría
             DB::table('cotizacion_estado')->insert([
@@ -2330,7 +2341,7 @@ class ModalFlujoPedido extends Component
 
     public function anularOferta(): void
     {
-        if (!$this->ofertaSeleccionada) return;
+        if (!$this->ofertaSeleccionada || !$this->flujoId) return;
 
         $motivo = trim($this->motivoAnulOferta);
         if ($motivo === '') {
@@ -2340,27 +2351,38 @@ class ModalFlujoPedido extends Component
 
         $cotizacionId = (int) $this->ofertaSeleccionada['id'];
 
-        DB::table('historico_flujo')
-            ->where('tramite_id', $cotizacionId)
-            ->where('tipo_tramite_id', 2)
-            ->update([
-                'observaciones' => 'Anulado: ' . $motivo,
+        DB::beginTransaction();
+        try {
+            DB::table('flujo')->where('id', $this->flujoId)->lockForUpdate()->first();
+            DB::table('historico_flujo')
+                ->where('flujo_id', $this->flujoId)
+                ->where('tramite_id', $cotizacionId)
+                ->where('tipo_tramite_id', 2)
+                ->update([
+                    'observaciones' => 'Anulado: ' . $motivo,
+                    'updated_by'    => Auth::id(),
+                    'updated_at'    => now(),
+                ]);
+
+            RevisionOferta::cerrar((int) $this->flujoId, $cotizacionId, $motivo);
+
+            DB::table('cotizacion_estado')->insert([
+                'cotizacion_id' => $cotizacionId,
+                'flujo_id'      => $this->flujoId,
+                'ganadora'      => 3,
+                'comentario'    => 'Anulada: ' . $motivo,
+                'estado_id'     => 1,
+                'created_by'    => Auth::id(),
                 'updated_by'    => Auth::id(),
+                'created_at'    => now(),
                 'updated_at'    => now(),
             ]);
-
-        // Auditoría: registrar en cotizacion_estado como anulada
-        DB::table('cotizacion_estado')->insert([
-            'cotizacion_id' => $cotizacionId,
-            'flujo_id'      => $this->flujoId,
-            'ganadora'      => 3,
-            'comentario'    => 'Anulada: ' . $motivo,
-            'estado_id'     => 1,
-            'created_by'    => Auth::id(),
-            'updated_by'    => Auth::id(),
-            'created_at'    => now(),
-            'updated_at'    => now(),
-        ]);
+            DB::commit();
+        } catch (\Exception $e) {
+            DB::rollBack();
+            $this->mensajeError = 'Error: ' . $e->getMessage();
+            return;
+        }
 
         $this->mensajeExito = 'Oferta #' . $cotizacionId . ' anulada correctamente.';
         $this->dispatch('pedidoActualizado');

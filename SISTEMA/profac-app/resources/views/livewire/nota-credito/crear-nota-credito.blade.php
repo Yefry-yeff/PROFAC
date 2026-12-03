@@ -710,9 +710,7 @@
                             <input type="hidden" id="porc_descuento" name="porc_descuento" value="0">
                             <input type="hidden" id="idMedidaVenta" name="idMedidaVenta" value="0">
                             <input type="hidden" id="unidad_venta" name="unidad_venta" value="0">
-                            <input type="hidden" id="isvPorcentaje" name="isvPorcentaje" value="0">
                             <input type="hidden" id="isvVenta" name="isvVenta" value="0">
-                            <input type="hidden" id="totalVenta" name="totalVenta" value="0">
                             <div class="row">
 
                                 <div class="col-12 col-md-6">

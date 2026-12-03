@@ -247,6 +247,7 @@ class ListadoFacturasExonerads extends Component
         ], [
             'motivo.required' => 'Debe indicar el motivo de anulación.',
         ]);
+        
 
         $arrayLog = [];
         try {

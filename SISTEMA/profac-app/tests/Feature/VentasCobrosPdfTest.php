@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Livewire\Reportes\ReporteVentasCobros;
+use App\Exports\ReporteVentasCobrosHoja;
 use App\Services\Reportes\VentasCobrosPdf;
 use Dompdf\Canvas;
 use Dompdf\Dompdf;
@@ -86,6 +87,64 @@ class VentasCobrosPdfTest extends TestCase
         foreach ([[], [$this->row()]] as $rows) {
             $this->assertStringStartsWith('%PDF-', app(VentasCobrosPdf::class)->generar($rows));
         }
+    }
+
+    public function test_tabla_marca_retencion_pendiente_o_saldo_igual_al_isv_una_sola_vez(): void
+    {
+        $rows = [
+            $this->row(['saldo_pendiente' => 250, 'retencion_marcada_pendiente' => 1]),
+            $this->row(['saldo_pendiente' => 150, 'retencion_marcada_pendiente' => 0]),
+            $this->row(['saldo_pendiente' => 150, 'retencion_marcada_pendiente' => 1]),
+            $this->row(['saldo_pendiente' => 250, 'retencion_marcada_pendiente' => 0]),
+            $this->row(['saldo_pendiente' => 250, 'retencion_marcada_pendiente' => 1, 'estado_f01' => 'ANULADA']),
+        ];
+        DB::shouldReceive('selectOne')->once()->andReturn((object) ['cnt' => count($rows)]);
+        DB::shouldReceive('select')->once()->withArgs(function ($sql) {
+            return str_contains($sql, "frs.estado = 'pendiente'")
+                && str_contains($sql, 'AS retencion_marcada_pendiente')
+                && str_contains($sql, 'END AS isv');
+        })->andReturn($rows);
+
+        $response = app(ReporteVentasCobros::class)->consultaDatos(Request::create('/'));
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame([true, true, true, false, false], array_column($response->getData(true)['data'], 'falta_retencion'));
+    }
+
+    public function test_pdf_y_excel_muestran_marca_sin_modificar_los_importes(): void
+    {
+        $value = new \ReflectionMethod(VentasCobrosPdf::class, 'value');
+        $cases = [
+            [250, 1, 'ACTIVA', 'X'],
+            [150, 0, 'ACTIVA', 'X'],
+            [150, 1, 'ACTIVA', 'X'],
+            [250, 0, 'ACTIVA', ''],
+            [250, 1, 'ANULADA', ''],
+        ];
+        foreach ($cases as [$saldo, $marcada, $estado, $esperado]) {
+            $row = $this->row([
+                'saldo_pendiente' => $saldo, 'retencion_marcada_pendiente' => $marcada,
+                'estado_f01' => $estado, 'pagos_directos' => 1150 - $saldo, 'monto_retencion' => 0,
+            ]);
+            $this->assertSame($esperado, $value->invoke(app(VentasCobrosPdf::class), $row, 'fatal_retencion', 'text'));
+            $linea = (new ReporteVentasCobrosHoja([$row]))->array()[4];
+            $this->assertSame($esperado, $linea[23]);
+            $this->assertSame('', $linea[19]);
+            if ($estado === 'ACTIVA') {
+                $this->assertSame((float) $saldo, $linea[22]);
+            }
+        }
+    }
+
+    public function test_consultas_de_pdf_y_excel_obtienen_solo_el_seguimiento_pendiente(): void
+    {
+        DB::shouldReceive('select')->twice()->withArgs(function ($sql) {
+            return str_contains($sql, "frs.estado = 'pendiente'")
+                && str_contains($sql, 'AS retencion_marcada_pendiente');
+        })->andReturn([]);
+        $reporte = app(ReporteVentasCobros::class);
+        $metodo = new \ReflectionMethod($reporte, 'sqlReporte');
+        $this->assertSame([], $metodo->invoke($reporte));
+        $this->assertSame([], $reporte->buildExcelRowsFromPayload([]));
     }
 
     public function test_logo_conserva_proporcion_y_no_se_superpone_al_encabezado(): void

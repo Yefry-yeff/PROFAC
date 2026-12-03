@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Livewire\Inventario\DetalleProducto;
+use App\Exports\ProductosExport;
+use App\Http\Controllers\BusquedaProductoController;
 use App\Livewire\Inventario\Producto;
 use App\Livewire\Inventario\ProductoApoyo;
 use App\Models\SubMenu;
@@ -67,12 +69,16 @@ class ProductoApoyoSoloLecturaTest extends TestCase
             $t->string('codigo_estatal')->nullable(); $t->integer('sub_categoria_id')->default(1);
             $t->integer('marca_id')->nullable(); $t->integer('estado_producto_id')->default(1);
             $t->integer('unidad_medida_compra_id')->default(1); $t->decimal('unidadad_compra')->default(1);
+            $t->decimal('isv')->default(0); $t->decimal('precio_base')->default(0);
+            $t->decimal('ultimo_costo_compra')->default(0); $t->decimal('costo_promedio')->default(0);
             $t->integer('tiempo_recuperacion_meses')->nullable(); $t->string('origen')->nullable();
             $t->integer('users_id')->default(1); $t->timestamps();
         });
         Schema::create('sub_categoria', function (Blueprint $t) { $t->id(); $t->integer('categoria_producto_id'); });
         Schema::create('categoria_producto', function (Blueprint $t) { $t->id(); $t->string('descripcion'); });
-        Schema::create('marca', fn (Blueprint $t) => $t->id());
+        Schema::create('marca', function (Blueprint $t) { $t->id(); $t->string('nombre')->nullable(); });
+        Schema::create('unidad_medida', function (Blueprint $t) { $t->id(); $t->string('nombre'); });
+        Schema::create('img_producto', function (Blueprint $t) { $t->id(); $t->integer('producto_id'); $t->string('url_img'); });
         Schema::create('compra', function (Blueprint $t) { $t->id(); $t->integer('estado_compra_id'); });
         Schema::create('recibido_bodega', function (Blueprint $t) {
             $t->id(); $t->integer('compra_id')->nullable(); $t->integer('producto_id'); $t->decimal('cantidad_disponible');
@@ -111,6 +117,47 @@ class ProductoApoyoSoloLecturaTest extends TestCase
             $this->assertStringNotContainsString('> Activar', $row->acciones);
             $this->assertStringNotContainsString('cambiarEstado', $row->acciones);
         }
+
+    }
+
+    public function test_selected_product_filters_both_catalogs_and_export_by_exact_id(): void
+    {
+        DB::table('producto')->insert([
+            'id' => 11, 'nombre' => 'Otro producto', 'descripcion' => 'Otro', 'codigo_barra' => '123456',
+        ]);
+        $request = Request::create('/productos', 'GET', ['filtro_q' => '1', 'filtro_producto_id' => '1']);
+
+        foreach ([new ProductoApoyo(), new Producto()] as $catalogo) {
+            $rows = $catalogo->listarProductos($request)->getData()->data;
+            $this->assertSame([1], array_map(fn ($row) => $row->codigo, $rows));
+        }
+
+        $export = new ProductosExport(['q' => '1', 'producto_id' => 1]);
+        $this->assertSame([1], $export->collection()->pluck('id')->all());
+    }
+
+    public function test_sales_search_respects_each_catalog_product_scope(): void
+    {
+        DB::table('producto')->insert([
+            ['id' => 1157, 'nombre' => 'Excluido', 'descripcion' => 'Excluido', 'sub_categoria_id' => 1],
+            ['id' => 3000, 'nombre' => 'Sin categoria', 'descripcion' => 'Sin categoria', 'sub_categoria_id' => 999],
+        ]);
+        $controller = new BusquedaProductoController();
+
+        foreach ([
+            'productos' => [1],
+            'apoyo' => [1, 1157],
+        ] as $catalogo => $expected) {
+            $response = $controller->buscar(Request::create('/productos/buscar', 'GET', ['catalogo' => $catalogo]));
+            $ids = array_column($response->getData(true)['data'], 'id');
+            sort($ids);
+            $this->assertSame($expected, $ids);
+        }
+
+        $response = $controller->buscar(Request::create('/productos/buscar'));
+        $ids = array_column($response->getData(true)['data'], 'id');
+        sort($ids);
+        $this->assertSame([1, 1157, 3000], $ids);
     }
 
     public function test_support_detail_stays_read_only_even_if_user_can_also_edit_normal_catalog(): void

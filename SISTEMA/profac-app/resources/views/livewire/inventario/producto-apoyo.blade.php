@@ -135,40 +135,19 @@
         </div>
         <div class="prod-filter-body" id="filtros-body-apoyo">
             <div class="row">
-                <div class="col-12 col-sm-6 col-md-4 col-lg-3">
-                    <label>Nombre / ID / Cód. Barra</label>
-                    <input type="text" id="fap_q" class="form-control" placeholder="Ej: bolsa…"
-                           onkeydown="if(event.key==='Enter') aplicarFiltrosApoyo()">
+                <div class="col-12 col-md-5 col-lg-4">
+                    <label for="fap_q">Seleccionar producto</label>
+                    <div class="input-group">
+                        <input type="text" id="fap_q" class="form-control"
+                               placeholder="ID o nombre del producto..." autocomplete="off">
+                        <div class="input-group-append">
+                            <button type="button" class="btn btn-success" title="Buscar producto"
+                                    aria-label="Buscar producto" onclick="abrirBuscadorCatalogoApoyo()">
+                                <i class="fa fa-search"></i>
+                            </button>
+                        </div>
+                    </div>
                 </div>
-                <div class="col-12 col-sm-6 col-md-4 col-lg-3">
-                    <label>Descripción</label>
-                    <input type="text" id="fap_descripcion" class="form-control" placeholder="Buscar en descripción…"
-                           onkeydown="if(event.key==='Enter') aplicarFiltrosApoyo()">
-                </div>
-                <div class="col-12 col-sm-6 col-md-4 col-lg-2">
-                    <label>Categoría</label>
-                    <select id="fap_categoria" class="form-control"><option value="">Todas</option></select>
-                </div>
-                <div class="col-12 col-sm-6 col-md-4 col-lg-2">
-                    <label>Marca</label>
-                    <select id="fap_marca" class="form-control"><option value="">Todas</option></select>
-                </div>
-                <div class="col-12 col-sm-6 col-md-4 col-lg-2">
-                    <label>Estado</label>
-                    <select id="fap_estado" class="form-control">
-                        <option value="">Todos</option>
-                        <option value="1">Activo</option>
-                        <option value="2">Inactivo</option>
-                    </select>
-                </div>
-            </div>
-            <div class="prod-filter-actions">
-                <button class="btn-filter-apply" onclick="aplicarFiltrosApoyo()">
-                    <i class="fa fa-search mr-1"></i> Buscar
-                </button>
-                <button class="btn-filter-clear" onclick="limpiarFiltrosApoyo()">
-                    <i class="fa fa-times mr-1"></i> Limpiar
-                </button>
             </div>
         </div>
     </div>
@@ -362,6 +341,9 @@
             </div>
         </div>
     </div>
+
+    <x-buscador-producto id-modal="buscadorCatalogoApoyo" callback="seleccionarProductoApoyo"
+        extra-params-callback="parametrosBuscadorApoyo" :con-stock-default="false" :use-top-preview="false" />
 
     @push('scripts')
     <script src="/js/js_proyecto/inventario/producto-apoyo.js"></script>

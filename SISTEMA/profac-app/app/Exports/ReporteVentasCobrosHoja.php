@@ -2,6 +2,7 @@
 
 namespace App\Exports;
 
+use App\Services\Reportes\RetencionPendiente;
 use Maatwebsite\Excel\Concerns\WithTitle;
 use Maatwebsite\Excel\Concerns\WithStyles;
 use Maatwebsite\Excel\Concerns\FromArray;
@@ -272,8 +273,11 @@ class ReporteVentasCobrosHoja implements FromArray, WithTitle, WithStyles, WithD
             $row[21] = $_pagosVal > 0 ? -$_pagosVal : '';
             $row[22] = $esAnulada ? '' : $finalSaldoPendiente;
             $isvFactura = $this->money($r->isv ?? 0);
-            $row[23] = !$esAnulada && $finalSaldoPendiente > 0 && $isvFactura > 0
-                && abs($finalSaldoPendiente - $isvFactura) <= 0.10 ? 'X' : '';
+            $row[23] = !$esAnulada && RetencionPendiente::falta(
+                $finalSaldoPendiente,
+                $isvFactura,
+                (bool) ($r->retencion_marcada_pendiente ?? false)
+            ) ? 'X' : '';
             $row[24] = $estadoCobro;
             $row[25] = $esAnulada ? '' : $this->excelDate($r->fecha_venta);
             $row[26] = $esAnulada ? '' : $this->excelDate($r->fecha_vencimiento);

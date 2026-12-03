@@ -6,6 +6,7 @@ use Livewire\Component;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use DataTables;
 
 class DashboardVentas extends Component
@@ -1973,6 +1974,50 @@ class DashboardVentas extends Component
         }
 
         return response()->json($rows);
+    }
+
+    public function productosEscalasComparacion(Request $request)
+    {
+        $datos = $request->validate([
+            'fecha_inicio' => ['required', 'date_format:Y-m-d'],
+            'fecha_final' => ['required', 'date_format:Y-m-d', 'after_or_equal:fecha_inicio'],
+            'tipo' => ['required', 'in:asesor,teleasesor'],
+            'vendedores' => ['required', 'array', 'min:1'],
+            'vendedores.*' => ['required', 'integer', 'min:1'],
+        ]);
+
+        $escalaNombre = $this->categoriaPreciosLabelExpr('cpesc');
+        $columnaEscala = $this->categoriaPreciosLabelColumn();
+        $columnaAsesor = $datos['tipo'] === 'asesor' ? $this->vendedorFacturaExpr('f') : 'f.users_id';
+        $finExclusivo = Carbon::createFromFormat('Y-m-d', $datos['fecha_final'])->addDay()->toDateString();
+
+        $query = DB::table('factura as f')
+            ->join('venta_has_producto as vhp', 'vhp.factura_id', '=', 'f.id')
+            ->leftJoin('producto as p', 'p.id', '=', 'vhp.producto_id')
+            ->leftJoin('precios_producto_carga as ppc', 'ppc.id', '=', 'vhp.precios_producto_carga_id')
+            ->leftJoin('categoria_precios as cpesc', 'cpesc.id', '=', 'ppc.categoria_precios_id')
+            ->where('f.estado_venta_id', 1)
+            ->where('f.fecha_emision', '>=', $datos['fecha_inicio'])
+            ->where('f.fecha_emision', '<', $finExclusivo)
+            ->whereIn($columnaAsesor, $datos['vendedores'])
+            ->select('vhp.producto_id', 'p.nombre as producto')
+            ->selectRaw("COALESCE(cpesc.id, 0) as escala_id, COALESCE(NULLIF(TRIM($escalaNombre), ''), 'Sin categoría') as escala")
+            ->selectRaw('SUM(COALESCE(vhp.cantidad_s, vhp.cantidad, 0)) as cantidad')
+            ->groupBy('vhp.producto_id', 'p.nombre', 'cpesc.id');
+
+        if ($columnaEscala) {
+            $query->groupBy('cpesc.' . $columnaEscala);
+        }
+
+        $rows = $query->orderBy('p.nombre')->orderBy('vhp.producto_id')->orderBy('cpesc.id')->get();
+
+        return response()->json($rows->map(fn ($row) => [
+            'producto_id' => $row->producto_id,
+            'producto' => $row->producto ?: ($row->producto_id ? 'Producto #' . $row->producto_id : 'Producto sin identificar'),
+            'escala_id' => (int) $row->escala_id,
+            'escala' => $row->escala,
+            'cantidad' => (float) $row->cantidad,
+        ]));
     }
 
     // ─── Ventas mensuales por múltiples vendedores (comparación) ────────────

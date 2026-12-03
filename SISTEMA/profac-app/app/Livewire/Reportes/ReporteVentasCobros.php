@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Http\Request;
 use Yajra\DataTables\DataTables;
 use App\Services\Reportes\VentasCobrosPdf;
+use App\Services\Reportes\RetencionPendiente;
 use Maatwebsite\Excel\Facades\Excel;
 use App\Exports\ReporteVentasCobrosExport;
 use Illuminate\Support\Facades\Auth;
@@ -217,6 +218,10 @@ class ReporteVentasCobros extends Component
             CASE WHEN COALESCE(apc.estado_retencion_isv,0) = 2
                 THEN COALESCE(apc.retencion_isv_factura,0) ELSE 0
             END                                                        AS monto_retencion,
+            EXISTS (
+                SELECT 1 FROM factura_retencion_seguimiento frs
+                WHERE frs.factura_id = f.id AND frs.estado = 'pendiente'
+            )                                                          AS retencion_marcada_pendiente,
             CASE WHEN COALESCE(apc.estado_retencion_isv,0) = 2
                 THEN COALESCE(NULLIF(TRIM(apc.comentario_retencion),''),'No aplica') ELSE 'No aplica'
             END                                                        AS numero_retencion,
@@ -367,6 +372,11 @@ class ReporteVentasCobros extends Component
             COALESCE(tpv.descripcion, '')                               AS modo_pago,
             UPPER(COALESCE(ev.descripcion, ''))                         AS estado_f01,
             COALESCE(f.total, 0)                                        AS total,
+            CASE WHEN f.tipo_venta_id = 3 THEN 0 ELSE COALESCE(f.isv, 0) END AS isv,
+            EXISTS (
+                SELECT 1 FROM factura_retencion_seguimiento frs
+                WHERE frs.factura_id = f.id AND frs.estado = 'pendiente'
+            )                                                           AS retencion_marcada_pendiente,
             CASE
                 WHEN apc.id IS NOT NULL
                     THEN GREATEST(COALESCE(f.total,0) - COALESCE(apc.saldo,0), 0)
@@ -661,6 +671,15 @@ class ReporteVentasCobros extends Component
 
             $total = (int) DB::selectOne($cntSql, $cntP)->cnt;
             $rows  = DB::select($datSql, $datP);
+            foreach ($rows as $row) {
+                $row->falta_retencion = !str_starts_with(strtoupper(trim((string) $row->estado_f01)), 'ANULAD')
+                    && RetencionPendiente::falta(
+                        (float) $row->saldo_pendiente,
+                        (float) $row->isv,
+                        (bool) $row->retencion_marcada_pendiente,
+                        0
+                    );
+            }
 
             return response()->json([
                 'draw'            => $draw,
@@ -1758,6 +1777,10 @@ class ReporteVentasCobros extends Component
                 ELSE COALESCE(ab.total_abonos, 0)
             END AS monto_pagado,
             CASE WHEN COALESCE(apc.estado_retencion_isv,0) = 2 THEN COALESCE(apc.retencion_isv_factura,0) ELSE 0 END AS monto_retencion,
+            EXISTS (
+                SELECT 1 FROM factura_retencion_seguimiento frs
+                WHERE frs.factura_id = f.id AND frs.estado = 'pendiente'
+            ) AS retencion_marcada_pendiente,
             CASE WHEN COALESCE(apc.estado_retencion_isv,0) = 2 THEN COALESCE(NULLIF(TRIM(apc.comentario_retencion),''),'No aplica') ELSE 'No aplica' END AS numero_retencion,
             CASE WHEN COALESCE(apc.estado_retencion_isv,0) = 2 THEN DATE(apc.updated_at) ELSE NULL END AS fecha_retencion,
             CASE WHEN COALESCE(apc.estado_retencion_isv,0) = 2 THEN COALESCE(usrret.name,'') ELSE '' END AS usuario_retencion,

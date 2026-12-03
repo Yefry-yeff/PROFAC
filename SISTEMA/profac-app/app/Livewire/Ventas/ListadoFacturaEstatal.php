@@ -155,7 +155,6 @@ class ListadoFacturaEstatal extends Component
 
 
 
-
                         </ul>
                     </div>';
                 }else{
@@ -171,7 +170,7 @@ class ListadoFacturaEstatal extends Component
                             </li>
 
 
-                            <li>
+                                                        <li>
                             <a class="dropdown-item" target="_blank"  href="/factura/cooporativo/'.$listaFacturas->id.'"> <i class="fa-solid fa-print text-info"></i> Imprimir Factura Original </a>
                             </li>
 
@@ -343,6 +342,7 @@ class ListadoFacturaEstatal extends Component
         ], [
             'motivo.required' => 'Debe indicar el motivo de anulación.',
         ]);
+        
 
         $arrayLog = [];
         try {

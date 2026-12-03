@@ -482,12 +482,7 @@
             {{-- Sub-tabs analítica --}}
             <ul class="mb-3 nav nav-pills" id="adv-pills">
                 <li class="nav-item">
-                    <a class="nav-link active" id="pill-vend" data-toggle="pill" href="#pill-pane-vend">
-                        <i class="mr-1 fas fa-user-tie"></i>Asesores Comerciales
-                    </a>
-                </li>
-                <li class="nav-item">
-                    <a class="nav-link" id="pill-cli" data-toggle="pill" href="#pill-pane-cli">
+                    <a class="nav-link active" id="pill-cli" data-toggle="pill" href="#pill-pane-cli">
                         <i class="mr-1 fas fa-users"></i>Clientes
                     </a>
                 </li>
@@ -515,50 +510,8 @@
 
             <div class="tab-content">
 
-                {{-- VENDEDORES --}}
-                <div class="tab-pane fade show active" id="pill-pane-vend">
-                    <div class="mb-3 row">
-                        <div class="col-md-5">
-                            <div class="shadow-sm card">
-                                <div class="py-2 card-header"><span class="font-weight-bold">Ranking Asesores Comerciales (Total)</span></div>
-                                <div class="p-2 card-body"><div id="chart-rank-vend" style="min-height:300px"></div></div>
-                            </div>
-                        </div>
-                        <div class="col-md-7">
-                            <div class="shadow-sm card">
-                                <div class="py-2 card-header"><span class="font-weight-bold">Participación de mercado (%)</span></div>
-                                <div class="p-2 card-body"><div id="chart-part-vend" style="min-height:300px"></div></div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="shadow-sm card">
-                        <div class="py-2 card-header d-flex justify-content-between align-items-center">
-                            <span class="font-weight-bold">Tabla Asesores Comerciales</span>
-                            <button class="btn btn-sm btn-success" onclick="dashboardVentas.exportarExcel()">
-                                <i class="fas fa-file-excel"></i> Excel + Gráficas
-                            </button>
-                        </div>
-                        <div class="p-2 card-body table-responsive">
-                            <table class="table table-striped table-sm" id="tabla-vendedores" style="width:100%">
-                                <thead class="thead-dark">
-                                    <tr>
-                                        <th>#</th>
-                                        <th>Asesor Comercial</th>
-                                        <th>Facturas</th>
-                                        <th>Clientes</th>
-                                        <th>Total Ventas</th>
-                                        <th>Venta Promedio</th>
-                                        <th>Participación %</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="tbody-vendedores"></tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
-
                 {{-- CLIENTES --}}
-                <div class="tab-pane fade" id="pill-pane-cli">
+                <div class="tab-pane fade show active" id="pill-pane-cli">
 
                     {{-- Filtros locales de Clientes --}}
                     <div class="mb-3 border card card-body bg-light py-2" id="cli-filtros">
@@ -1082,6 +1035,8 @@
                     {{-- KPI cards comparación --}}
                     <div class="mb-3 row" id="cmp-kpi-cards"></div>
 
+                    @include('livewire.reportes.partials.productos-escalas-comparacion', ['prefijo' => 'cmp'])
+
                     {{-- Gráficas comparación --}}
                     <div class="mb-3 row">
                         <div class="col-12">
@@ -1148,6 +1103,8 @@
 
                     {{-- KPI cards --}}
                     <div class="mb-3 row" id="tla-kpi-cards"></div>
+
+                    @include('livewire.reportes.partials.productos-escalas-comparacion', ['prefijo' => 'tla'])
 
                     {{-- Gráficas --}}
                     <div class="mb-3 row">
@@ -1392,6 +1349,15 @@
 
 {{-- ======================= ESTILOS ======================= --}}
 <style>
+    .dv-productos-escalas { max-height: 440px; overflow-y: auto; }
+    .dv-producto-escala { padding: .5rem; border-bottom: 1px solid #e3e6f0; }
+    .dv-escala-linea { display: flex; align-items: center; gap: .5rem; margin-top: .25rem; }
+    .dv-escala-etiqueta { flex: 0 0 220px; overflow-wrap: anywhere; font-size: .85rem; }
+    .dv-escala-pista { flex: 1; background: #f0f1f5; border-radius: 3px; min-width: 40px; }
+    .dv-escala-barra { height: 12px; border-radius: 3px; }
+    @media (max-width: 576px) {
+        .dv-escala-etiqueta { flex-basis: 45%; }
+    }
 /* Modal comparar vendedores: posicionado debajo del navbar y con espacio del sidebar */
 .modal-cmp-positioned {
     margin-top: 75px;          /* debajo del navbar (65px) + 10px espacio */

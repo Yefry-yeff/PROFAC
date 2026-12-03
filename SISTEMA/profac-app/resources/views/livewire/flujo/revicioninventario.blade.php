@@ -691,7 +691,7 @@
                             @foreach ([
                                 'llegando'   => ['label' => 'Llegando',        'icon' => 'fa-inbox',       'count' => $totalLlegando],
                                 'devueltos'  => ['label' => 'Devueltos',       'icon' => 'fa-reply',       'count' => $totalDevueltos],
-                                'prefactura' => ['label' => 'En Prefactura',   'icon' => 'fa-file-text-o', 'count' => $totalPrefactura],
+                                'prefactura' => ['label' => 'Flujos aprobados', 'icon' => 'fa-file-text-o', 'count' => $totalPrefactura],
                             ] as $tabKey => $tabInfo)
                             <button type="button" wire:click="cambiarTab('{{ $tabKey }}')"
                                     style="flex:1; padding:10px 14px; border:none; cursor:pointer; font-size:13px;
@@ -1045,13 +1045,7 @@
                         @endif
                         @endif
 
-                        {{-- ══ Pestaña: En Prefactura ══ --}}
-                        @else
-                        @if ($totalPrefactura === 0)
-                        <div style="padding:40px; text-align:center; color:#aaa;">
-                            <i class="fa fa-file-text-o d-block" style="font-size:40px; margin-bottom:12px; opacity:.3;"></i>
-                            <p style="font-size:14px; margin:0;">Ningún flujo ha sido aprobado a Prefactura aún.</p>
-                        </div>
+                        {{-- ══ Pestaña: Flujos aprobados ══ --}}
                         @else
                         <div class="table-responsive">
                             <table class="table table-hover" style="font-size:13px; margin:0;">
@@ -1062,19 +1056,36 @@
                                         <th style="padding:10px 16px; text-align:center; color:#555; font-weight:700;">Oferta</th>
                                         <th style="padding:10px 16px; text-align:center; color:#555; font-weight:700;">Productos</th>
                                         <th style="padding:10px 16px; color:#555; font-weight:700;">Aprobado el</th>
-                                        <th style="padding:10px 16px; color:#555; font-weight:700;">Prefactura generada</th>
+                                        <th style="padding:10px 16px; color:#555; font-weight:700;">
+                                            <label for="filtro-estado-aprobado" style="margin:0;">Estado actual del flujo</label>
+                                            <select id="filtro-estado-aprobado" wire:model.live="filtroEstadoAprobado"
+                                                    class="form-control form-control-sm" style="margin-top:5px; min-width:155px; font-size:12px;"
+                                                    aria-label="Filtrar por estado actual del flujo">
+                                                <option value="">Todos los estados</option>
+                                                @foreach (\App\Livewire\Flujo\RevicionInventario::ESTADOS_APROBADOS as $estado)
+                                                <option value="{{ $estado }}">{{ $estado }}</option>
+                                                @endforeach
+                                            </select>
+                                            @error('filtroEstadoAprobado') <small class="text-danger">{{ $message }}</small> @enderror
+                                        </th>
                                         <th style="padding:10px 16px; text-align:center; color:#555; font-weight:700;">Ver</th>
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    @foreach ($bandejaPrefactura as $reg)
+                                    @forelse ($bandejaPrefactura as $reg)
                                     @php
                                         $fechaApr = !empty($reg['fecha_accion'])
                                             ? \Carbon\Carbon::parse($reg['fecha_accion'])->format('d/m/Y H:i')
                                             : \Carbon\Carbon::parse($reg['fecha_revision'])->format('d/m/Y H:i');
-                                        // Extract prefactura # from obs like "Revisión aprobada. Prefactura #X creada."
-                                        preg_match('/Prefactura #(\d+)/i', $reg['obs_revision'] ?? '', $prefMatch);
-                                        $prefNum = $prefMatch[1] ?? null;
+                                        [$fondoEstado, $colorEstado] = match ($reg['estado_actual']) {
+                                            'Prefactura' => ['#fff3d4', '#805000'],
+                                            'Facturado' => ['#e3f2fd', '#155293'],
+                                            'Entregado' => ['#f1e8fa', '#663a8d'],
+                                            'Cobrado' => ['#dff6f3', '#00645d'],
+                                            'Cerrado' => ['#e4f5e8', '#216c31'],
+                                            'Entregado y cobrado (flujo en proceso)' => ['#e2f2f7', '#175a6c'],
+                                            default => ['#edf0f3', '#475569'],
+                                        };
                                     @endphp
                                     <tr style="border-bottom:1px solid #f0f0f0; background:#f9fdf9;">
                                         <td style="padding:10px 16px;">
@@ -1121,14 +1132,10 @@
                                             {{ $fechaApr }}
                                         </td>
                                         <td style="padding:10px 16px;">
-                                            @if($prefNum)
-                                            <span style="background:#e8f5e9; color:#2e7d32; border-radius:8px;
+                                            <span style="background:{{ $fondoEstado }}; color:{{ $colorEstado }}; border-radius:8px;
                                                          padding:3px 10px; font-weight:700; font-size:12px;">
-                                                <i class="fa fa-file-text-o mr-1"></i>Prefactura #{{ $prefNum }}
+                                                {{ $reg['estado_actual'] }}
                                             </span>
-                                            @else
-                                            <span style="font-size:12px; color:#555;">{{ $reg['obs_revision'] ?? '—' }}</span>
-                                            @endif
                                         </td>
                                         <td style="padding:10px 16px; text-align:center;">
                                             <button type="button"
@@ -1140,16 +1147,22 @@
                                             </button>
                                         </td>
                                     </tr>
-                                    @endforeach
+                                    @empty
+                                    <tr>
+                                        <td colspan="7" style="padding:30px; text-align:center; color:#888;">
+                                            {{ $totalPrefactura === 0 ? 'No hay flujos aprobados para esta búsqueda.' : 'No hay flujos con el estado seleccionado.' }}
+                                        </td>
+                                    </tr>
+                                    @endforelse
                                 </tbody>
                             </table>
                         </div>
                         {{-- Paginación Prefactura --}}
-                        @if ($totalPrefactura > $porPagina)
-                        @php $totalPagsP = (int) ceil($totalPrefactura / $porPagina); @endphp
+                        @if ($totalPrefacturaFiltrado > $porPagina)
+                        @php $totalPagsP = (int) ceil($totalPrefacturaFiltrado / $porPagina); @endphp
                         <div style="display:flex; align-items:center; justify-content:space-between; padding:10px 16px; border-top:1px solid #f0f0f0; background:#f8f9fc;">
                             <span style="font-size:12px; color:#64748b;">
-                                Mostrando {{ ($paginaPrefactura-1)*$porPagina+1 }}–{{ min($paginaPrefactura*$porPagina, $totalPrefactura) }} de {{ $totalPrefactura }}
+                                Mostrando {{ ($paginaPrefactura-1)*$porPagina+1 }}–{{ min($paginaPrefactura*$porPagina, $totalPrefacturaFiltrado) }} de {{ $totalPrefacturaFiltrado }}
                             </span>
                             <div style="display:flex; gap:4px; align-items:center;">
                                 <button wire:click="cambiarPagina('prefactura', {{ max(1,$paginaPrefactura-1) }})" {{ $paginaPrefactura<=1 ? 'disabled' : '' }}
@@ -1165,8 +1178,6 @@
                             </div>
                         </div>
                         @endif
-                        @endif
-
                         @endif {{-- /tabActiva --}}
 
                     </div>{{-- /ibox-content --}}

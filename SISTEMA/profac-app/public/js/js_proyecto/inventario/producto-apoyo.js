@@ -4,14 +4,20 @@
 ============================================= */
 
 var tblApoyo = null;
+var filtroProductoApoyoId = '';
 
 $(document).ready(function () {
     initTblApoyo();
-    cargarFiltrosApoyo();
     bindFotoPreviewApoyo();
-    // colapsar filtros por defecto
-    $('#filtros-body-apoyo').hide();
-    $('#ico-filtros-apoyo').removeClass('fa-chevron-down').addClass('fa-chevron-right');
+    $('#fap_q').on('input', function () {
+        filtroProductoApoyoId = '';
+        if (!this.value.trim()) aplicarFiltrosApoyo();
+    }).on('keydown', function (event) {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            aplicarFiltrosApoyo();
+        }
+    });
 });
 
 /* ── DataTable ── */
@@ -19,15 +25,13 @@ function initTblApoyo() {
     tblApoyo = $('#tbl_apoyo_listar').DataTable({
         processing: true,
         serverSide: true,
+        dom: 'lrtip',
         ajax: {
             url: '/apoyo/listar/productos',
             type: 'GET',
             data: function (d) {
-                d.filtro_q           = $('#fap_q').val();
-                d.filtro_descripcion = $('#fap_descripcion').val();
-                d.filtro_categoria_id = $('#fap_categoria').val();
-                d.filtro_marca_id    = $('#fap_marca').val();
-                d.filtro_estado      = $('#fap_estado').val();
+                d.filtro_q           = filtroProductoApoyoId ? '' : $('#fap_q').val();
+                d.filtro_producto_id = filtroProductoApoyoId;
             }
         },
         columns: [
@@ -50,6 +54,23 @@ function initTblApoyo() {
 }
 
 /* ── Filtros ── */
+function parametrosBuscadorApoyo() {
+    return { catalogo: 'apoyo' };
+}
+
+function abrirBuscadorCatalogoApoyo() {
+    var texto = filtroProductoApoyoId ? '' : $('#fap_q').val();
+    window.abrirBuscador_buscadorCatalogoApoyo(texto);
+}
+
+function seleccionarProductoApoyo(producto) {
+    filtroProductoApoyoId = producto.id;
+    $('#fap_q').val(producto.id + ' - ' + producto.nombre);
+    $('#filtros-body-apoyo').show();
+    $('#ico-filtros-apoyo').removeClass('fa-chevron-right').addClass('fa-chevron-down');
+    aplicarFiltrosApoyo();
+}
+
 function toggleFiltrosApoyo() {
     var $body = $('#filtros-body-apoyo');
     var $ico  = $('#ico-filtros-apoyo');
@@ -64,35 +85,6 @@ function toggleFiltrosApoyo() {
 
 function aplicarFiltrosApoyo() {
     if (tblApoyo) tblApoyo.ajax.reload();
-}
-
-function limpiarFiltrosApoyo() {
-    $('#fap_q').val('');
-    $('#fap_descripcion').val('');
-    $('#fap_categoria').val('');
-    $('#fap_marca').val('');
-    $('#fap_estado').val('');
-    if (tblApoyo) tblApoyo.ajax.reload();
-}
-
-function cargarFiltrosApoyo() {
-    axios.get('/productos/buscar/categorias')
-        .then(function (r) {
-            var opts = '<option value="">Todas</option>';
-            r.data.forEach(function (c) {
-                opts += '<option value="' + c.id + '">' + (c.descripcion || c.text) + '</option>';
-            });
-            $('#fap_categoria').html(opts);
-        }).catch(function () {});
-
-    axios.get('/productos/buscar/marcas')
-        .then(function (r) {
-            var opts = '<option value="">Todas</option>';
-            r.data.forEach(function (m) {
-                opts += '<option value="' + m.id + '">' + (m.nombre || m.text) + '</option>';
-            });
-            $('#fap_marca').html(opts);
-        }).catch(function () {});
 }
 
 /* ── Subcategorías dentro del modal crear ── */

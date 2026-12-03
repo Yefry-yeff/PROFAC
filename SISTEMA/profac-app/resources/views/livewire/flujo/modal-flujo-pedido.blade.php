@@ -1,4 +1,9 @@
 <div>
+@once
+    @push('scripts')
+    <script src="{{ asset('js/js_proyecto/documentos-comerciales.js') }}"></script>
+    @endpush
+@endonce
 @if ($showModal && $pedidoData)
 <style>
     @@keyframes flujoIn {
@@ -1249,6 +1254,8 @@
                                   font-size:11px; font-weight:700; text-decoration:none; display:inline-block;">
                             <i class="mr-1 fa fa-file-pdf-o"></i> Catálogo PDF
                         </a>
+
+                        @include('livewire.flujo.botones-documentos-comerciales', ['documentos' => $d])
 
                         @if (!$ofertasBloqueadasPorFactura && !$esGanDet && !$esAnuDet && !$esVencDet && !$tieneGanadora)
                         <button type="button" wire:click="confirmarAccionOferta('ganadora')"
@@ -2561,6 +2568,8 @@
                                   text-decoration:none; display:inline-flex; align-items:center; gap:5px;">
                             <i class="fa fa-copy"></i> Imprimir copia
                         </a>
+
+                        @include('livewire.flujo.botones-documentos-comerciales', ['documentos' => $d])
 
                                 <a href="{{ $fac['print_acta_rec_url'] ?? (((int)($fac['tipo_venta_id'] ?? 0) === 3) ? ('/exonerado/actaRec/' . $fac['id']) : ('/facturaCoor/actaRec/' . $fac['id'])) }}" target="_blank"
                                     style="background:#f8f9fc; color:#455a64; border:1px solid #e8eaf0;

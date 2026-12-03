@@ -890,7 +890,9 @@
                                         </div>
                                     </div>
                                     <div id="preview_archivo_orden_compra" style="margin-top:4px; font-size:11px; color:#1565c0; display:none;">
-                                        <i class="fa fa-check-circle mr-1"></i><span id="txt_archivo_orden_compra"></span>
+                                        <i class="fa fa-check-circle mr-1"></i><button type="button" id="txt_archivo_orden_compra"
+                                            data-documento-comercial data-ruta-input="archivo_orden_compra" data-titulo="Orden de compra"
+                                            style="border:0; padding:0; background:none; color:inherit; text-decoration:underline; cursor:pointer;"></button>
                                         <a href="#" onclick="limpiarArchivoOferta('orden_compra'); return false;"
                                             style="color:#c62828; margin-left:6px;"><i class="fa fa-times"></i></a>
                                     </div>
@@ -916,7 +918,9 @@
                                         </div>
                                     </div>
                                     <div id="preview_archivo_forma_f01" style="margin-top:4px; font-size:11px; color:#1565c0; display:none;">
-                                        <i class="fa fa-check-circle mr-1"></i><span id="txt_archivo_forma_f01"></span>
+                                        <i class="fa fa-check-circle mr-1"></i><button type="button" id="txt_archivo_forma_f01"
+                                            data-documento-comercial data-ruta-input="archivo_forma_f01" data-titulo="Formulario F01"
+                                            style="border:0; padding:0; background:none; color:inherit; text-decoration:underline; cursor:pointer;"></button>
                                         <a href="#" onclick="limpiarArchivoOferta('forma_f01'); return false;"
                                             style="color:#c62828; margin-left:6px;"><i class="fa fa-times"></i></a>
                                     </div>
