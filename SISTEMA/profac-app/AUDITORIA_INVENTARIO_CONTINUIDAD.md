@@ -1,6 +1,6 @@
 # Continuidad del módulo de auditoría de inventario
 
-Última actualización: 3 de diciembre de 2026.
+Última actualización: 7 de diciembre de 2026.
 
 ## Cómo retomar el trabajo
 
@@ -24,14 +24,25 @@ controlado de productos. Los reportes principales son:
 
 ## Universo de productos
 
-- El universo actual contiene 88 productos.
+- El universo actual contiene 93 productos.
 - La fuente única es `ConsultaComprasVentas::PRODUCTOS_AUDITADOS`.
 - El producto 1960 fue agregado después de detectar una omisión.
 - El producto 1944 fue agregado después de detectar que sus movimientos estaban sincronizados pero
   quedaban fuera de la pantalla y los Excel por no pertenecer al universo configurado.
 - Los productos 5523, 4359 y 4358 fueron agregados posteriormente por solicitud del usuario.
+- Los productos 5819 y 7922 fueron agregados posteriormente por solicitud del usuario.
+- Los productos 2901, 3417 y 5168 fueron agregados posteriormente por solicitud del usuario.
+- La solicitud del 7 de diciembre de 2026 incluyó los productos 2901, 3417, 5168, 7922 y 4358;
+  7922 y 4358 ya pertenecían al universo, por lo que no se duplicaron.
+- En `profac_app_pruebas`, después de la sincronización completa del 7 de diciembre de 2026:
+  - El producto 2901 tiene 663 movimientos sincronizados.
+  - El producto 3417 tiene 550 movimientos sincronizados.
+  - El producto 4358 tiene 207 movimientos sincronizados.
+  - El producto 5168 tiene 5 movimientos sincronizados.
+  - El producto 5819 tiene 35 movimientos sincronizados.
+  - El producto 7922 tiene 66 movimientos sincronizados.
 - El producto 4591 ya está incluido.
-- Los Excel por producto deben contener exactamente 88 hojas.
+- Los Excel por producto deben contener exactamente 93 hojas.
 - El producto 8069 no tiene movimientos dentro del período 2022-2025 y su hoja puede quedar en cero.
 
 ## Período de los Excel Kardex
@@ -206,11 +217,29 @@ Casos verificados:
 Migraciones principales:
 
 - `2026_11_19_080000_create_auditoria_compras_ventas_table.php`.
+- `2026_11_19_081000_add_auditoria_compras_ventas_submenu.php`.
+- `2026_11_19_090000_restrict_auditoria_compras_ventas_to_user.php`.
+- `2026_11_19_100000_remove_transfer_lots_from_auditoria_compras_ventas.php`.
 - `2026_11_20_100000_add_comprobantes_ajustes_to_auditoria_compras_ventas.php`.
 - `2026_11_20_110000_add_notas_credito_to_auditoria_compras_ventas.php`.
 
-La migración de notas de crédito fue aplicada y se ejecutó una sincronización completa.
-Una sincronización incremental inmediatamente posterior produjo cero cambios, confirmando idempotencia.
+Estado en `profac_app_pruebas` al 7 de diciembre de 2026:
+
+- Las seis migraciones aisladas del módulo fueron aplicadas correctamente.
+- El submenú `Auditoría Compras y Ventas` está activo dentro de `Kardex`.
+- El acceso está asignado individualmente al usuario activo `yefryyo@gmail.com`.
+- Se ejecutó una sincronización completa:
+  - 15,138 compras.
+  - 182,721 ventas.
+  - 20,308 comprobantes.
+  - 19,094 ajustes.
+  - 562 anulaciones de ajustes.
+  - 1,407 notas de crédito.
+  - 1 anulación de nota de crédito.
+- La tabla `auditoria_compras_ventas` quedó con 239,218 movimientos.
+
+En la instalación auditada anteriormente, una sincronización incremental inmediatamente posterior produjo
+cero cambios, confirmando idempotencia.
 
 ## Archivos principales
 
@@ -235,8 +264,10 @@ Una sincronización incremental inmediatamente posterior produjo cero cambios, c
 
 ## Validaciones realizadas
 
-- 88 productos exactos en los Excel.
-- 88 hojas únicas en cada libro por producto.
+- Universo de 93 productos únicos validado mediante `ConsultaComprasVentasTest`.
+- Excel combinado generado correctamente con las hojas `Facturas A`, `Facturas B` y `Reporte completo`.
+- Libros A y B por producto generados y validados con 93 hojas únicas cada uno.
+- Los productos 2901, 3417, 4358, 5168 y 7922 están presentes como hojas en ambos libros por producto.
 - Encabezados y posiciones de columnas validados.
 - Totales consolidados reconciliados.
 - Sin saldos negativos después del ajuste compensatorio.
@@ -248,6 +279,9 @@ Una sincronización incremental inmediatamente posterior produjo cero cambios, c
 - Prueba de acceso histórico:
   - 1 prueba aprobada.
   - 4 afirmaciones.
+- Prueba del universo auditado:
+  - 3 pruebas aprobadas.
+  - 17 afirmaciones.
 
 ## Comandos útiles
 
