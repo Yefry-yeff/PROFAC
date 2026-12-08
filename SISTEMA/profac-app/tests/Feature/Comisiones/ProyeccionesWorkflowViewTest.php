@@ -68,7 +68,7 @@ class ProyeccionesWorkflowViewTest extends TestCase
             $javascript
         );
         $this->assertStringContainsString(
-            'una comisión presentada reserva el rango',
+            'la comisión preliminar congela toda la evidencia',
             strtolower(file_get_contents(resource_path(
                 'views/livewire/comisiones/escalado/reportes-comisiones-generales.blade.php'
             )))
@@ -126,7 +126,7 @@ class ProyeccionesWorkflowViewTest extends TestCase
         );
     }
 
-    public function test_fase_trece_expone_revision_autorizacion_y_auditoria_sin_cierre_real(): void
+    public function test_flujo_oficial_expone_solo_preliminar_y_cierre(): void
     {
         $rutas = collect(app('router')->getRoutes()->getRoutes());
         foreach ([
@@ -134,7 +134,7 @@ class ProyeccionesWorkflowViewTest extends TestCase
             'autorizar',
             'devolver-borrador',
         ] as $accion) {
-            $this->assertTrue($rutas->contains(
+            $this->assertFalse($rutas->contains(
                 fn ($route) => $route->uri()
                         === "comision/reporte/proyecciones/{proyeccionId}/{$accion}"
                     && in_array('POST', $route->methods(), true)
@@ -149,9 +149,6 @@ class ProyeccionesWorkflowViewTest extends TestCase
         ));
 
         foreach ([
-            'btnProyEnviarRevision',
-            'btnProyAutorizar',
-            'btnProyDevolverBorrador',
             'proyRevisionSnapshot',
             'proyRevisionDiferencias',
             'proyRevisionInactivos',
@@ -161,9 +158,39 @@ class ProyeccionesWorkflowViewTest extends TestCase
             $this->assertStringContainsString('id="' . $id . '"', $blade);
         }
 
-        $this->assertStringContainsString("'enviar-revision'", $javascript);
-        $this->assertStringContainsString("'autorizar'", $javascript);
-        $this->assertStringContainsString("'devolver-borrador'", $javascript);
+        $this->assertStringNotContainsString('id="btnProyEnviarRevision"', $blade);
+        $this->assertStringNotContainsString('id="btnProyAutorizar"', $blade);
+        $this->assertStringNotContainsString('id="btnProyDevolverBorrador"', $blade);
+        $this->assertStringContainsString('Guardar comisión preliminar', $blade);
+        $this->assertStringContainsString('Cerrar comisión', $blade);
+        $this->assertStringContainsString(
+            "var estaCerrada = estado === 'cerrada';",
+            $javascript
+        );
+        $this->assertStringContainsString(
+            '!puedeVerificar || !permisos.revisar || estaCerrada',
+            $javascript
+        );
+    }
+
+    public function test_revision_oficial_se_limita_al_asesor_proyectado(): void
+    {
+        $controlador = file_get_contents(app_path(
+            'Livewire/Comisiones/Escalado/ReportesComisionesGenerales.php'
+        ));
+        $blade = file_get_contents(resource_path(
+            'views/livewire/comisiones/escalado/reportes-comisiones-generales.blade.php'
+        ));
+
+        $this->assertStringContainsString(
+            "\$proyeccion->asesoresResumen->where('asesor_id', \$asesorId)",
+            $controlador
+        );
+        $this->assertStringContainsString(
+            "\$proyeccion->moraDetalles->where('asesor_id', \$asesorId)",
+            $controlador
+        );
+        $this->assertStringContainsString('Estado del asesor proyectado', $blade);
     }
 
     public function test_fase_catorce_expone_el_cierre_oficial_transaccional(): void
@@ -182,10 +209,13 @@ class ProyeccionesWorkflowViewTest extends TestCase
             'js/js_proyecto/comisiones/Escalado/reportesComisionesGenerales.js'
         ));
 
-        $this->assertStringContainsString('Presentar comisión oficialmente', $blade);
+        $this->assertStringContainsString('Cerrar comisión', $blade);
         $this->assertStringContainsString('id="proyCierreEstado"', $blade);
         $this->assertStringContainsString("+'/cerrar'", $javascript);
-        $this->assertStringContainsString('Esta acción no corresponde a una simulación', $javascript);
+        $this->assertStringContainsString(
+            'La evidencia y sus reservas permanecerán congeladas',
+            $javascript
+        );
     }
 
     public function test_fase_quince_agrega_un_anexo_separado_sin_reemplazar_la_nomina(): void
@@ -308,7 +338,7 @@ class ProyeccionesWorkflowViewTest extends TestCase
         );
     }
 
-    public function test_fase_diecinueve_controla_la_liberacion_del_primer_cierre(): void
+    public function test_decision_historica_permanece_sin_bloquear_el_cierre_directo(): void
     {
         $rutas = collect(app('router')->getRoutes()->getRoutes());
         foreach (['decision-historica', 'liberacion-hito'] as $accion) {
@@ -330,10 +360,17 @@ class ProyeccionesWorkflowViewTest extends TestCase
         ));
 
         $this->assertStringContainsString('id="btnProyDecisionHistorica"', $blade);
-        $this->assertStringContainsString('id="proyLiberacionChecklist"', $blade);
+        $this->assertStringNotContainsString('id="proyLiberacionChecklist"', $blade);
         $this->assertStringContainsString('/decision-historica', $javascript);
-        $this->assertStringContainsString('/liberacion-hito', $javascript);
-        $this->assertStringContainsString('exigirPrimerCierreControlado', $cierre);
+        $this->assertStringNotContainsString('exigirPrimerCierreControlado', $cierre);
+
+        $controlador = file_get_contents(app_path(
+            'Livewire/Comisiones/Escalado/ReportesComisionesGenerales.php'
+        ));
+        $this->assertStringNotContainsString(
+            "'before_or_equal:fecha_corte'",
+            $controlador
+        );
     }
 
     public function test_mora_permite_descargar_el_detalle_fiscal_de_facturas_vencidas(): void
@@ -355,6 +392,56 @@ class ProyeccionesWorkflowViewTest extends TestCase
         $this->assertStringContainsString('id="btnProyDescargarFacturasMora"', $blade);
         $this->assertStringContainsString(
             '/comision/reporte/proyecciones/mora/exportar-facturas',
+            $javascript
+        );
+        $this->assertStringContainsString('function descargarFacturasMora(){', $javascript);
+        $this->assertStringContainsString(
+            "fetch('/comision/reporte/proyecciones/mora/exportar-facturas'",
+            $javascript
+        );
+        $this->assertStringContainsString('response.blob()', $javascript);
+        $this->assertLessThan(
+            strpos($javascript, 'function actualizarResumenFase10()'),
+            strpos($javascript, 'function descargarFacturasMora(){')
+        );
+    }
+
+    public function test_mora_explica_cortes_y_muestra_evolucion_de_deuda_del_asesor(): void
+    {
+        $blade = file_get_contents(resource_path(
+            'views/livewire/comisiones/escalado/reportes-comisiones-generales.blade.php'
+        ));
+        $javascript = file_get_contents(public_path(
+            'js/js_proyecto/comisiones/Escalado/reportesComisionesGenerales.js'
+        ));
+        $controlador = file_get_contents(app_path(
+            'Livewire/Comisiones/Escalado/ReportesComisionesGenerales.php'
+        ));
+
+        foreach ([
+            'Día hasta el que se revisan saldos',
+            'Emitidas antes de esta fecha son históricas',
+            'id="proyDecisionHistoricaAccion"',
+            'id="proyDecisionHistoricaTexto"',
+            'No elimina las facturas vencidas',
+            'id="proyDeudaAcumulada"',
+            'id="proyDeudaProyectada"',
+            'id="proyHistorialDeudaBody"',
+        ] as $contenido) {
+            $this->assertStringContainsString($contenido, $blade);
+        }
+        $this->assertStringContainsString('historial_deuda_usuario', $controlador);
+        $this->assertStringContainsString('deuda_proyectada_antes_comision', $javascript);
+        $this->assertStringContainsString(
+            "decision ? 'Cambiar decisión sobre mora' : 'Decidir si aplicar la mora'",
+            $javascript
+        );
+        $this->assertStringContainsString(
+            "vigente.decision === 'incorporar'",
+            $javascript
+        );
+        $this->assertStringNotContainsString(
+            "!decision && !!(resp.simulacion || {}).bloqueada_por_historico",
             $javascript
         );
     }
@@ -386,6 +473,8 @@ class ProyeccionesWorkflowViewTest extends TestCase
             "var mora = cargarMoraProyeccion({silencioso:true});",
             $javascript
         );
+        $this->assertStringContainsString('if(!fallos.length)', $javascript);
+        $this->assertStringContainsString('Swal.close()', $javascript);
     }
 
     public function test_filtros_inician_con_el_ultimo_mes_calendario_completo(): void
@@ -411,5 +500,18 @@ class ProyeccionesWorkflowViewTest extends TestCase
             "\$('#proyFechaFin').val(fmtDate(mesCompleto.fin))",
             $javascript
         );
+    }
+
+    public function test_filtros_de_proyeccion_usan_una_cuadricula_responsive(): void
+    {
+        $blade = file_get_contents(resource_path(
+            'views/livewire/comisiones/escalado/reportes-comisiones-generales.blade.php'
+        ));
+
+        $this->assertStringContainsString('class="filter-panel proy-filter-panel', $blade);
+        $this->assertStringContainsString('class="proy-filter-grid"', $blade);
+        $this->assertStringContainsString('class="proy-filter-actions"', $blade);
+        $this->assertStringContainsString('@media (max-width: 1199.98px)', $blade);
+        $this->assertStringContainsString('@media (max-width: 767.98px)', $blade);
     }
 }

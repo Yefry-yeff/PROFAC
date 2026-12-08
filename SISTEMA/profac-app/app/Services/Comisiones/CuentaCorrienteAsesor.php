@@ -33,7 +33,7 @@ class CuentaCorrienteAsesor
         );
     }
 
-    public function registrarDescuentoAplicado(
+    public function registrarPenalizacionMoraAplicada(
         int $asesorId,
         string $periodo,
         float $monto,
@@ -46,7 +46,7 @@ class CuentaCorrienteAsesor
         return $this->registrar(
             $asesorId,
             $periodo,
-            ModelComisionAsesorDeudaMovimiento::TIPO_DESCUENTO,
+            ModelComisionAsesorDeudaMovimiento::TIPO_PENALIZACION_MORA_APLICADA,
             ModelComisionAsesorDeudaMovimiento::NATURALEZA_ABONO,
             $monto,
             $referenciaTipo,
@@ -270,7 +270,7 @@ class CuentaCorrienteAsesor
 
             $saldoAnterior = $this->saldoActual($asesorId);
             if (in_array($tipo, [
-                ModelComisionAsesorDeudaMovimiento::TIPO_DESCUENTO,
+                ModelComisionAsesorDeudaMovimiento::TIPO_PENALIZACION_MORA_APLICADA,
                 ModelComisionAsesorDeudaMovimiento::TIPO_PAGO_ADMINISTRATIVO,
             ], true) && $monto > max(0, $saldoAnterior)) {
                 throw new InvalidArgumentException(

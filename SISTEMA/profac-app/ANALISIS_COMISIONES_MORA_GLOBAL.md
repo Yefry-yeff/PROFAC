@@ -3892,3 +3892,124 @@ Regresión limpia del módulo:
 
 Las tres pruebas visuales nuevas aportan 17 aserciones y se ejecutaron exclusivamente con `profac_app_testing`.
 
+### Alcance individual de la revisión oficial
+
+Cuando la proyección se genera para un usuario, todo el contrato oficial queda limitado a ese asesor:
+
+- la mora se recalcula y congela únicamente para el usuario seleccionado;
+- los saldos anteriores de otros asesores no se incorporan al consolidado;
+- la versión oficial recuperada debe coincidir con el `usuario_id` de los filtros actuales;
+- el snapshot, las alertas de estado, las exclusiones, los detalles de cierre y los ajustes
+  se serializan únicamente para ese asesor;
+- las proyecciones globales conservan el comportamiento agregado existente.
+
+Esta regla evita que una revisión individual muestre o contabilice asesores inactivos, mora,
+deuda o ajustes pertenecientes a otras personas.
+
+### Comisión preliminar, reservas y cierre
+
+El flujo oficial se simplifica a dos estados operativos:
+
+1. `preliminar`;
+2. `cerrada`.
+
+Al guardar una comisión preliminar se congela de forma auditable:
+
+- el rango y la persona proyectada;
+- las facturas y líneas de producto;
+- el rol y la capacidad con que participa la persona;
+- la escala, categoría, porcentajes y demás reglas aplicadas;
+- las exclusiones técnicas;
+- la Política Anterior;
+- la mora, sus exclusiones y la decisión histórica aplicable;
+- los saldos anteriores, descuentos, deuda siguiente y totales;
+- el hash integral del snapshot.
+
+Cada participación `persona + factura + rol + capacidad` queda reservada. Una participación
+activa no puede incorporarse a otro rango para la misma persona. También se bloquean rangos
+solapados de una misma persona.
+
+Las correcciones del preliminar crean una nueva versión activa. La versión anterior y su
+evidencia permanecen para auditoría, pero sus reservas se desactivan y se trasladan a la nueva
+versión.
+
+El cierre se ejecuta directamente desde la versión preliminar vigente por un usuario con
+permiso. Antes de registrar movimientos, el backend vuelve a verificar el snapshot. Marcar
+como pagada registra usuario, fecha y observación sin crear un tercer estado. Una reapertura
+autorizada devuelve la comisión a `preliminar`, conserva el cierre histórico y exige una nueva
+versión antes del siguiente cierre.
+
+El cierre puede ejecutarse inmediatamente después de guardar el preliminar. Los hitos de
+liberación gradual anteriores se conservan como evidencia histórica, pero ya no bloquean el
+botón ni el servicio de cierre.
+
+Cuando una comisión está `cerrada`, las acciones de guardar preliminar, verificar cambios y
+cerrar nuevamente quedan deshabilitadas. Solo permanecen las operaciones posteriores
+permitidas: pago, ajustes, anexo de mora y reapertura controlada.
+
+El término funcional oficial es **Penalización por mora aplicada**. No representa un descuento
+comercial. Los campos históricos `descuento_aplicado` se conservan únicamente por
+compatibilidad técnica, mientras que interfaces, anexos, auditoría y nuevos movimientos usan
+`penalizacion_mora_aplicada`.
+
+El modal de progreso se cierra inmediatamente cuando todas las etapas terminan correctamente.
+Solo permanece abierto cuando existe un error u observación que el usuario debe revisar.
+
+La pestaña Mora global diferencia el saldo vencido de clientes de la deuda acumulada del
+asesor. Para la persona seleccionada muestra deuda actual, penalización considerada en el
+corte, deuda proyectada antes de aplicar la comisión y hasta doce meses de evolución real:
+saldo inicial, penalización generada, penalización aplicada a comisión, ajustes y saldo final.
+También explica en pantalla que la fecha de corte evalúa la cartera a ese día y que el corte
+histórico separa facturas por su fecha de emisión.
+
+El botón de decisión permanece disponible para usuarios autorizados aunque ya exista una
+decisión. En ese caso permite crear una nueva versión, muestra marcada la opción vigente y
+aclara que no aplicar la penalización en el corte no elimina las facturas vencidas.
+
+La versión de una comisión preliminar es consecutiva por período y asesor. La primera
+preliminar de cada persona comienza en versión 1, independientemente de las preliminares
+guardadas para otros asesores durante el mismo mes.
+
+## Preparación para recibir una copia local de producción
+
+El paquete de base de datos del módulo está compuesto por estas migraciones, que deben
+evaluarse y aplicarse en este orden:
+
+1. `2026_12_08_000001_create_comision_proyeccion_oficial_tables.php`
+2. `2026_12_08_000002_create_comision_mora_historica_decision_tables.php`
+3. `2026_12_08_000003_create_comision_mora_exclusion_tables.php`
+4. `2026_12_08_000004_create_comision_asesor_deuda_movimiento_table.php`
+5. `2026_12_08_000005_create_comision_proyeccion_snapshot_completo_tables.php`
+6. `2026_12_08_000006_create_comision_proyeccion_verificacion_table.php`
+7. `2026_12_08_000007_add_comision_proyeccion_review_permissions.php`
+8. `2026_12_08_000008_create_comision_proyeccion_cierre_tables.php`
+9. `2026_12_08_000009_add_presentacion_pago_reapertura_ajustes.php`
+10. `2026_12_08_000010_separate_comision_workflow_permissions.php`
+11. `2026_12_08_000011_create_comision_liberacion_hito_table.php`
+12. `2026_12_08_000012_simplify_commission_preliminary_flow.php`
+13. `2026_12_08_000013_rename_mora_discount_movement.php`
+14. `2026_12_08_000014_scope_commission_version_by_advisor.php`
+
+### Protocolo obligatorio después de restaurar la copia
+
+1. Confirmar que `DB_DATABASE` apunta a `profac_app`.
+2. Consultar `php artisan migrate:status` y comparar exclusivamente las catorce migraciones
+   anteriores.
+3. Revisar tablas, columnas, índices y restricciones ya presentes en la copia para detectar
+   cambios aplicados manualmente en producción.
+4. Respaldar la base restaurada antes de modificarla.
+5. Ejecutar cada migración pendiente con su `--path` exacto y primero con `--pretend --force`.
+6. Si la simulación coincide con el estado esperado, ejecutar el mismo `--path` sin
+   `--pretend`.
+7. Verificar el estado de cada migración, las restricciones y los datos normalizados.
+8. Ejecutar las pruebas automatizadas solamente contra `profac_app_testing` o una base
+   temporal, nunca contra la copia `profac_app`.
+
+No se debe ejecutar `php artisan migrate` sin `--path`: este repositorio conserva
+migraciones antiguas pendientes que no pertenecen al despliegue de comisiones y podrían
+alterar tablas existentes.
+
+Estado de referencia antes de reemplazar la base local: las migraciones 000001 a 000014
+figuran aplicadas en `profac_app`. La migración 000014 normalizó el preliminar activo de
+Erling Peralta para noviembre de 2026 como versión 1.
+

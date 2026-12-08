@@ -40,6 +40,13 @@ class GestorBorradorComisionCompleto
         $hash = $preparado['hash_snapshot'];
         $huellas = $preparado['huellas_componentes'];
         $periodoFecha = $preparado['periodo_fecha'];
+        $asesorId = (int) ($filtros['usuario_id'] ?? 0);
+
+        if ($asesorId <= 0) {
+            throw new InvalidArgumentException(
+                'La comisión preliminar debe guardarse para una persona específica.'
+            );
+        }
 
         return DB::transaction(function () use (
             $fechaInicio,
@@ -55,15 +62,33 @@ class GestorBorradorComisionCompleto
             $consolidado,
             $hash,
             $huellas,
-            $periodoFecha
+            $periodoFecha,
+            $asesorId
         ) {
-            $versiones = ModelComisionProyeccionPeriodo::query()
-                ->whereDate('periodo', $periodoFecha)
+            $versionesActivas = ModelComisionProyeccionPeriodo::query()
+                ->where('es_version_activa', true)
+                ->where('asesor_id', $asesorId)
+                ->whereDate('fecha_inicio', '<=', $fechaFin)
+                ->whereDate('fecha_fin', '>=', $fechaInicio)
                 ->lockForUpdate()
-                ->get(['id', 'estado']);
+                ->get();
 
-            if ($versiones->contains('estado', ModelComisionProyeccionPeriodo::ESTADO_CERRADA)) {
-                throw new RuntimeException('No se puede crear un borrador para un período cerrado.');
+            $otroRango = $versionesActivas->first(fn ($version) => (
+                $version->fecha_inicio->toDateString() !== $fechaInicio
+                || $version->fecha_fin->toDateString() !== $fechaFin
+            ));
+            if ($otroRango) {
+                throw new RuntimeException(
+                    'La persona ya tiene una comisión preliminar o cerrada en un rango solapado.'
+                );
+            }
+            if ($versionesActivas->contains(
+                'estado',
+                ModelComisionProyeccionPeriodo::ESTADO_CERRADA
+            )) {
+                throw new RuntimeException(
+                    'La comisión de esta persona y rango ya fue cerrada.'
+                );
             }
 
             $existente = ModelComisionProyeccionSnapshotCompleto::query()
@@ -71,10 +96,15 @@ class GestorBorradorComisionCompleto
                 ->where('hash_snapshot_completo', $hash)
                 ->first();
 
-            if ($existente && !in_array($existente->proyeccion->estado, [
-                ModelComisionProyeccionPeriodo::ESTADO_REABIERTA,
-                ModelComisionProyeccionPeriodo::ESTADO_ANULADA,
-            ], true)) {
+            if (
+                $existente
+                && $existente->proyeccion->es_version_activa
+                && $existente->proyeccion->estado
+                    === ModelComisionProyeccionPeriodo::ESTADO_PRELIMINAR
+                && !$existente->proyeccion->cierre()->exists()
+            ) {
+                $this->asegurarReservas($existente->proyeccion, $asesorId);
+
                 return $existente->proyeccion->load($this->relaciones());
             }
 
@@ -101,9 +131,75 @@ class GestorBorradorComisionCompleto
             );
             $this->guardarMora($proyeccion, $moraConExclusiones['detalle'] ?? []);
             $this->guardarAsesores($proyeccion, $consolidado['por_asesor'] ?? []);
+            $versionAnterior = $versionesActivas->sortByDesc('version')->first();
+            if ($versionAnterior && (int) $versionAnterior->id !== (int) $proyeccion->id) {
+                $versionAnterior->update(['es_version_activa' => false]);
+                DB::table('comision_proyeccion_reserva')
+                    ->where('comision_proyeccion_periodo_id', $versionAnterior->id)
+                    ->where('activa', true)
+                    ->update([
+                        'activa' => false,
+                        'clave_activa' => null,
+                        'updated_at' => now(),
+                    ]);
+                $proyeccion->update(['version_anterior_id' => $versionAnterior->id]);
+            }
+            $this->asegurarReservas($proyeccion, $asesorId);
 
             return $proyeccion->fresh($this->relaciones());
         }, 3);
+    }
+
+    private function asegurarReservas(
+        ModelComisionProyeccionPeriodo $proyeccion,
+        int $asesorId
+    ): void {
+        $detalles = $proyeccion->detalles()
+            ->where('usuario_id', $asesorId)
+            ->whereNotNull('factura_id')
+            ->get(['factura_id', 'rol_id', 'capacidad']);
+        $ahora = now();
+
+        foreach ($detalles->unique(fn ($detalle) => implode('|', [
+            $detalle->factura_id,
+            (int) ($detalle->rol_id ?? 0),
+            (string) ($detalle->capacidad ?? ''),
+        ])) as $detalle) {
+            $clave = hash('sha256', implode('|', [
+                $asesorId,
+                (int) $detalle->factura_id,
+                (int) ($detalle->rol_id ?? 0),
+                (string) ($detalle->capacidad ?? ''),
+            ]));
+            $conflicto = DB::table('comision_proyeccion_reserva')
+                ->where('clave_activa', $clave)
+                ->where('comision_proyeccion_periodo_id', '!=', $proyeccion->id)
+                ->exists();
+            if ($conflicto) {
+                throw new RuntimeException(
+                    "La factura {$detalle->factura_id} ya está reservada para esta persona y participación."
+                );
+            }
+
+            DB::table('comision_proyeccion_reserva')->updateOrInsert(
+                [
+                    'comision_proyeccion_periodo_id' => $proyeccion->id,
+                    'clave_participacion' => $clave,
+                ],
+                [
+                    'asesor_id' => $asesorId,
+                    'factura_id' => (int) $detalle->factura_id,
+                    'rol_id' => (int) ($detalle->rol_id ?? 0),
+                    'capacidad' => (string) ($detalle->capacidad ?? ''),
+                    'fecha_inicio' => $proyeccion->fecha_inicio->toDateString(),
+                    'fecha_fin' => $proyeccion->fecha_fin->toDateString(),
+                    'clave_activa' => $clave,
+                    'activa' => true,
+                    'created_at' => $ahora,
+                    'updated_at' => $ahora,
+                ]
+            );
+        }
     }
 
     public function preparar(
@@ -134,7 +230,10 @@ class GestorBorradorComisionCompleto
         $consolidado = app(ConsolidadorProyeccionMora::class)->consolidar(
             $oficial,
             $moraConExclusiones,
-            $periodo
+            $periodo,
+            ($asesorId = (int) ($filtros['usuario_id'] ?? 0)) > 0
+                ? $asesorId
+                : null
         );
         $snapshot = $this->normalizar([
             'fecha_inicio' => $inicio->toDateString(),

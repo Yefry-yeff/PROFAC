@@ -3,15 +3,13 @@
 namespace Tests\Feature\Comisiones;
 
 use App\Exports\Comisiones\AnexoMoraCierreExport;
+use App\Models\Comisiones\ModelComisionProyeccionCierre;
 use App\Models\Comisiones\ModelComisionProyeccionPeriodo;
 use App\Services\Comisiones\DetectorCambiosProyeccionOficial;
 use App\Services\Comisiones\CuentaCorrienteAsesor;
 use App\Services\Comisiones\GestorBorradorComisionCompleto;
 use App\Services\Comisiones\GestorCicloPresentacionComisionOficial;
 use App\Services\Comisiones\GestorCierreProyeccionOficial;
-use App\Services\Comisiones\GestorLiberacionGradualComision;
-use App\Services\Comisiones\GestorProyeccionOficial;
-use App\Models\Comisiones\ModelComisionLiberacionHito;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -72,6 +70,9 @@ class BorradorComisionCompletoTest extends TestCase
             '2026_12_08_000009_add_presentacion_pago_reapertura_ajustes.php',
             '2026_12_08_000010_separate_comision_workflow_permissions.php',
             '2026_12_08_000011_create_comision_liberacion_hito_table.php',
+            '2026_12_08_000012_simplify_commission_preliminary_flow.php',
+            '2026_12_08_000013_rename_mora_discount_movement.php',
+            '2026_12_08_000014_scope_commission_version_by_advisor.php',
         ] as $archivo) {
             $migration = require database_path('migrations/' . $archivo);
             $migration->up();
@@ -80,6 +81,7 @@ class BorradorComisionCompletoTest extends TestCase
         DB::table('users')->insert([
             ['id' => 1, 'name' => 'Administrador', 'rol_id' => 1, 'estado_id' => 1],
             ['id' => 2, 'name' => 'Ana', 'rol_id' => 2, 'estado_id' => 1],
+            ['id' => 3, 'name' => 'Erling', 'rol_id' => 2, 'estado_id' => 1],
         ]);
     }
 
@@ -116,7 +118,7 @@ class BorradorComisionCompletoTest extends TestCase
         $this->assertSame($primero->id, $segundo->id);
         $this->assertSame(1, ModelComisionProyeccionPeriodo::count());
         $this->assertSame(1, $primero->version);
-        $this->assertSame(ModelComisionProyeccionPeriodo::ESTADO_BORRADOR, $primero->estado);
+        $this->assertSame(ModelComisionProyeccionPeriodo::ESTADO_PRELIMINAR, $primero->estado);
         $this->assertNotNull($primero->snapshotCompleto);
         $this->assertSame($primero->hash_snapshot, $primero->snapshotCompleto->hash_snapshot_completo);
         $this->assertCount(2, $primero->moraDetalles);
@@ -143,7 +145,7 @@ class BorradorComisionCompletoTest extends TestCase
             $this->filasProyeccion(),
             [],
             [2 => 10],
-            [],
+            ['usuario_id' => 2],
             $this->mora(),
             1
         );
@@ -161,7 +163,7 @@ class BorradorComisionCompletoTest extends TestCase
             $this->filasProyeccion(),
             [],
             [2 => 10],
-            [],
+            ['usuario_id' => 2],
             $moraModificada,
             1
         );
@@ -169,8 +171,80 @@ class BorradorComisionCompletoTest extends TestCase
         $this->assertNotSame($primero->id, $segundo->id);
         $this->assertSame(2, $segundo->version);
         $this->assertNotSame($primero->hash_snapshot, $segundo->hash_snapshot);
+        $this->assertFalse($primero->fresh()->es_version_activa);
+        $this->assertTrue($segundo->es_version_activa);
+        $this->assertSame($primero->id, $segundo->version_anterior_id);
+        $this->assertSame(
+            0,
+            DB::table('comision_proyeccion_reserva')
+                ->where('comision_proyeccion_periodo_id', $primero->id)
+                ->where('activa', true)
+                ->count()
+        );
+        $this->assertGreaterThan(
+            0,
+            DB::table('comision_proyeccion_reserva')
+                ->where('comision_proyeccion_periodo_id', $segundo->id)
+                ->where('activa', true)
+                ->count()
+        );
         $this->assertEquals(107.0, (float) $segundo->snapshotCompleto->comision_final);
         $this->assertSame(0, DB::table('comision_asesor_deuda_movimiento')->count());
+    }
+
+    public function test_la_primera_version_es_uno_para_cada_asesor_del_mismo_periodo(): void
+    {
+        $servicio = app(GestorBorradorComisionCompleto::class);
+        $ana = $servicio->crear(
+            '2026-12-01',
+            '2026-12-31',
+            $this->filasProyeccion(),
+            [],
+            [2 => 10],
+            ['usuario_id' => 2],
+            $this->mora(),
+            1,
+            null,
+            [2 => 'activo']
+        );
+        $filasErling = collect($this->filasProyeccion())
+            ->map(function (array $fila) {
+                $fila['usuario_id'] = 3;
+                $fila['usuario'] = 'Erling';
+                $fila['factura_id'] = 9002;
+                $fila['factura'] = 'FAC-9002';
+                $fila['linea_key'] = '9002|501';
+
+                return $fila;
+            })
+            ->all();
+        $moraErling = $this->mora();
+        $moraErling['detalle'] = collect($moraErling['detalle'])
+            ->map(function (array $fila) {
+                $fila['factura_id'] += 1000;
+                $fila['asesor_id'] = 3;
+                $fila['asesor_nombre'] = 'Erling';
+
+                return $fila;
+            })
+            ->all();
+        $erling = $servicio->crear(
+            '2026-12-01',
+            '2026-12-31',
+            $filasErling,
+            [],
+            [3 => 10],
+            ['usuario_id' => 3],
+            $moraErling,
+            1,
+            null,
+            [3 => 'activo']
+        );
+
+        $this->assertSame(1, $ana->version);
+        $this->assertSame(1, $erling->version);
+        $this->assertSame(2, $ana->asesor_id);
+        $this->assertSame(3, $erling->asesor_id);
     }
 
     public function test_detecta_componentes_modificados_y_conserva_auditoria(): void
@@ -182,7 +256,7 @@ class BorradorComisionCompletoTest extends TestCase
             $this->filasProyeccion(),
             [],
             [2 => 10],
-            [],
+            ['usuario_id' => 2],
             $this->mora(),
             1,
             null,
@@ -194,7 +268,7 @@ class BorradorComisionCompletoTest extends TestCase
             $this->filasProyeccion(),
             [],
             [2 => 10],
-            [],
+            ['usuario_id' => 2],
             $this->mora(),
             [2 => 'activo']
         );
@@ -214,7 +288,7 @@ class BorradorComisionCompletoTest extends TestCase
             $this->filasProyeccion(),
             [],
             [2 => 10],
-            [],
+            ['usuario_id' => 2],
             $moraModificada,
             [2 => 'activo']
         );
@@ -231,7 +305,40 @@ class BorradorComisionCompletoTest extends TestCase
         $this->assertSame(0, DB::table('comision_asesor_deuda_movimiento')->count());
     }
 
-    public function test_bloquea_lista_para_cierre_hasta_verificar_la_version(): void
+    public function test_bloquea_rangos_solapados_para_la_misma_persona(): void
+    {
+        $servicio = app(GestorBorradorComisionCompleto::class);
+        $servicio->crear(
+            '2026-12-01',
+            '2026-12-20',
+            $this->filasProyeccion(),
+            [],
+            [2 => 10],
+            ['usuario_id' => 2],
+            $this->mora(),
+            1,
+            null,
+            [2 => 'activo']
+        );
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('rango solapado');
+
+        $servicio->crear(
+            '2026-12-15',
+            '2026-12-31',
+            $this->filasProyeccion(),
+            [],
+            [2 => 10],
+            ['usuario_id' => 2],
+            $this->mora(),
+            1,
+            null,
+            [2 => 'activo']
+        );
+    }
+
+    public function test_cierra_directamente_una_comision_preliminar_verificada(): void
     {
         $gestorBorrador = app(GestorBorradorComisionCompleto::class);
         $proyeccion = $gestorBorrador->crear(
@@ -240,20 +347,17 @@ class BorradorComisionCompletoTest extends TestCase
             $this->filasProyeccion(),
             [],
             [2 => 10],
-            [],
+            ['usuario_id' => 2],
             $this->mora(),
             1,
             null,
             [2 => 'activo']
         );
-        $gestorEstados = app(GestorProyeccionOficial::class);
-        $gestorEstados->enviarRevision($proyeccion->id, 1);
-
         try {
-            $gestorEstados->marcarListaParaCierre(
+            app(GestorCierreProyeccionOficial::class)->cerrar(
                 $proyeccion->id,
                 1,
-                'Autorización de prueba.'
+                'Cierre sin verificación.'
             );
             $this->fail('Se esperaba el bloqueo de una versión no verificada.');
         } catch (RuntimeException $exception) {
@@ -266,7 +370,7 @@ class BorradorComisionCompletoTest extends TestCase
             $this->filasProyeccion(),
             [],
             [2 => 10],
-            [],
+            ['usuario_id' => 2],
             $this->mora(),
             [2 => 'activo']
         );
@@ -275,29 +379,19 @@ class BorradorComisionCompletoTest extends TestCase
             $preparado,
             1
         );
-        $lista = $gestorEstados->marcarListaParaCierre(
-            $proyeccion->id,
-            1,
-            'Revisión completa y vigente.'
-        );
-
-        $this->assertSame(ModelComisionProyeccionPeriodo::ESTADO_LISTA_CIERRE, $lista->estado);
-        $this->assertSame(1, (int) $lista->usuario_autorizador);
-        $this->assertNotNull($lista->fecha_autorizacion);
         $this->assertSame(
-            'Revisión completa y vigente.',
-            $lista->estadosLog->last()->observacion
+            ModelComisionProyeccionPeriodo::ESTADO_PRELIMINAR,
+            $proyeccion->fresh()->estado
         );
         $this->assertSame(0, DB::table('comision_asesor_deuda_movimiento')->count());
 
-        $this->completarLiberacionGradual();
         $cierre = app(GestorCierreProyeccionOficial::class)->cerrar(
-            $lista->id,
+            $proyeccion->id,
             1,
             'Cierre oficial aprobado.'
         );
         $reintento = app(GestorCierreProyeccionOficial::class)->cerrar(
-            $lista->id,
+            $proyeccion->id,
             1,
             'Reintento idempotente.'
         );
@@ -307,7 +401,7 @@ class BorradorComisionCompletoTest extends TestCase
         $this->assertEquals(108.0, (float) $cierre->comision_final);
         $this->assertSame(
             ModelComisionProyeccionPeriodo::ESTADO_CERRADA,
-            $lista->fresh()->estado
+            $proyeccion->fresh()->estado
         );
         $this->assertSame(2, DB::table('comision_asesor_deuda_movimiento')->count());
         $this->assertEquals(
@@ -316,19 +410,8 @@ class BorradorComisionCompletoTest extends TestCase
                 ->latest('id')
                 ->value('saldo_posterior')
         );
-        $this->assertSame(
-            1,
-            (int) DB::table('comision_periodo')
-                ->whereDate('periodo', '2026-12-01')
-                ->value('estado')
-        );
-        $this->assertEquals(
-            108.0,
-            (float) DB::table('comision_periodo')
-                ->whereDate('periodo', '2026-12-01')
-                ->value('total_comision_final')
-        );
-        $this->assertSame(1, DB::table('comision_periodo_log')->count());
+        $this->assertSame(ModelComisionProyeccionCierre::ESTADO_CERRADA, $cierre->estado);
+        $this->assertTrue($cierre->activo);
 
         $export = new AnexoMoraCierreExport(
             $cierre->fresh(['detalles', 'proyeccion.moraDetalles']),
@@ -341,6 +424,16 @@ class BorradorComisionCompletoTest extends TestCase
         $this->assertContains(
             ['Comisión final', 108.0],
             $hojas[0]->array()
+        );
+        $this->assertContains(
+            ['Penalización por mora aplicada', 2.0],
+            $hojas[0]->array()
+        );
+        $this->assertSame(
+            1,
+            DB::table('comision_asesor_deuda_movimiento')
+                ->where('tipo', 'penalizacion_mora_aplicada')
+                ->count()
         );
         $filasFacturas = $hojas[1]->array();
         $this->assertSame('FAC-101', $filasFacturas[1][1]);
@@ -355,7 +448,7 @@ class BorradorComisionCompletoTest extends TestCase
         $this->assertSame('PK', substr($archivo, 0, 2));
     }
 
-    public function test_exige_observacion_para_autorizar_o_devolver_a_borrador(): void
+    public function test_exige_observacion_para_cerrar_la_comision_preliminar(): void
     {
         $gestor = app(GestorBorradorComisionCompleto::class);
         $proyeccion = $gestor->crear(
@@ -364,19 +457,16 @@ class BorradorComisionCompletoTest extends TestCase
             $this->filasProyeccion(),
             [],
             [2 => 10],
-            [],
+            ['usuario_id' => 2],
             $this->mora(),
             1,
             null,
             [2 => 'activo']
         );
-        $estados = app(GestorProyeccionOficial::class);
-        $estados->enviarRevision($proyeccion->id, 1);
-
         $this->expectException(\InvalidArgumentException::class);
         $this->expectExceptionMessage('observación es requerida');
 
-        $estados->marcarListaParaCierre($proyeccion->id, 1, ' ');
+        app(GestorCierreProyeccionOficial::class)->cerrar($proyeccion->id, 1, ' ');
     }
 
     public function test_reabre_antes_del_pago_con_contramovimientos_y_nueva_version(): void
@@ -400,7 +490,8 @@ class BorradorComisionCompletoTest extends TestCase
             1,
             'Se detectó una corrección antes del pago.'
         );
-        $this->assertSame('solicitud_reapertura', $solicitud->estado);
+        $this->assertSame(ModelComisionProyeccionCierre::ESTADO_CERRADA, $solicitud->estado);
+        $this->assertNotNull($solicitud->fecha_solicitud_reapertura);
         $this->assertSame(2, DB::table('comision_asesor_deuda_movimiento')->count());
 
         $reabierta = $ciclo->reabrir(
@@ -416,9 +507,9 @@ class BorradorComisionCompletoTest extends TestCase
 
         $this->assertSame($cierre->id, $reabierta->id);
         $this->assertSame($reabierta->id, $reintento->id);
-        $this->assertSame('reabierta', $reabierta->estado);
+        $this->assertFalse($reabierta->activo);
         $this->assertSame(
-            ModelComisionProyeccionPeriodo::ESTADO_REABIERTA,
+            ModelComisionProyeccionPeriodo::ESTADO_PRELIMINAR,
             $proyeccion->fresh()->estado
         );
         $this->assertSame(4, DB::table('comision_asesor_deuda_movimiento')->count());
@@ -428,18 +519,6 @@ class BorradorComisionCompletoTest extends TestCase
                 ->where('tipo', 'reversion')
                 ->count()
         );
-        $this->assertSame(
-            0,
-            (int) DB::table('comision_periodo')
-                ->whereDate('periodo', '2026-12-01')
-                ->value('estado')
-        );
-        $this->assertNull(
-            DB::table('comision_periodo')
-                ->whereDate('periodo', '2026-12-01')
-                ->value('comision_proyeccion_periodo_id')
-        );
-
         $nueva = app(GestorBorradorComisionCompleto::class)->crear(
             '2026-12-01',
             '2026-12-31',
@@ -469,7 +548,7 @@ class BorradorComisionCompletoTest extends TestCase
             'Pago confirmado por administración.'
         );
 
-        $this->assertSame('pagada', $pagada->estado);
+        $this->assertSame(ModelComisionProyeccionCierre::ESTADO_CERRADA, $pagada->estado);
         $this->assertNotNull($pagada->fecha_pago);
 
         try {
@@ -519,7 +598,7 @@ class BorradorComisionCompletoTest extends TestCase
                 ->latest('id')
                 ->value('saldo_posterior')
         );
-        $this->assertSame('presentada', $cierre->estado);
+        $this->assertSame(ModelComisionProyeccionCierre::ESTADO_CERRADA, $cierre->estado);
         $this->assertSame(1, DB::table('comision_proyeccion_cierre')->count());
 
         $this->expectException(RuntimeException::class);
@@ -569,14 +648,6 @@ class BorradorComisionCompletoTest extends TestCase
             $preparado,
             1
         );
-        $estados = app(GestorProyeccionOficial::class);
-        $estados->enviarRevision($proyeccion->id, 1);
-        $estados->marcarListaParaCierre(
-            $proyeccion->id,
-            1,
-            'Deuda trasladada revisada.'
-        );
-        $this->completarLiberacionGradual();
         $cierre = app(GestorCierreProyeccionOficial::class)->cerrar(
             $proyeccion->id,
             1,
@@ -623,14 +694,6 @@ class BorradorComisionCompletoTest extends TestCase
             $preparado,
             1
         );
-        $estados = app(GestorProyeccionOficial::class);
-        $estados->enviarRevision($proyeccion->id, 1);
-        $estados->marcarListaParaCierre(
-            $proyeccion->id,
-            1,
-            'Versión verificada para presentación.'
-        );
-        $this->completarLiberacionGradual();
         $cierre = app(GestorCierreProyeccionOficial::class)->cerrar(
             $proyeccion->id,
             1,
@@ -638,19 +701,6 @@ class BorradorComisionCompletoTest extends TestCase
         );
 
         return [$proyeccion->fresh(), $cierre];
-    }
-
-    private function completarLiberacionGradual(): void
-    {
-        $gestor = app(GestorLiberacionGradualComision::class);
-        foreach (ModelComisionLiberacionHito::SECUENCIA as $hito) {
-            $gestor->registrar(
-                '2026-12-01',
-                $hito,
-                1,
-                'Evidencia integral de ' . $hito . '.'
-            );
-        }
     }
 
     private function filasProyeccion(): array

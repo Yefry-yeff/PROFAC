@@ -31,7 +31,6 @@ use App\Services\Comisiones\GestorCierreProyeccionOficial;
 use App\Services\Comisiones\GestorExclusionesMora;
 use App\Services\Comisiones\GestorDecisionMoraHistorica;
 use App\Services\Comisiones\GestorLiberacionGradualComision;
-use App\Services\Comisiones\GestorProyeccionOficial;
 use App\Services\Comisiones\ProcesadorComisiones;
 use App\Models\Comisiones\ModelComisionMoraExclusion;
 use App\Models\Comisiones\ModelComisionMoraHistoricaDecision;
@@ -2269,6 +2268,14 @@ class ReportesComisionesGenerales extends Component
             }
         }
 
+        [$filas, $excluidas] = $this->excluirParticipacionesReservadas(
+            $filas,
+            $excluidas,
+            (int) ($request->input('usuario_id') ?? 0),
+            $fi,
+            $ff
+        );
+
         $filas = collect($filas)
             ->sortBy([
                 ['fecha_pago', 'asc'],
@@ -2365,6 +2372,7 @@ class ReportesComisionesGenerales extends Component
             ->get();
         $proyeccion = ModelComisionProyeccionPeriodo::query()
             ->whereDate('periodo', $periodo . '-01')
+            ->where('es_version_activa', true)
             ->with([
                 'snapshotCompleto',
                 'ultimaVerificacion',
@@ -2373,7 +2381,12 @@ class ReportesComisionesGenerales extends Component
                 'estadosLog',
             ])
             ->orderByDesc('version')
-            ->first();
+            ->get()
+            ->first(fn ($item) => (int) data_get(
+                $item->filtros,
+                'usuario_id',
+                0
+            ) === $usuarioId);
         $detalle = collect($mora['detalle']);
         $historicaAutorizable = round((float) $detalle
             ->where('cartera', 'historica')
@@ -2409,6 +2422,59 @@ class ReportesComisionesGenerales extends Component
         $sinClasificarUsuario = round((float) $moraUsuario
             ->where('cartera', 'sin_clasificar')
             ->sum('penalizacion_autorizada'), 2);
+        $penalizacionConsideradaUsuario = $decision
+            ? round(
+                ($historicaIncorporada ? $historicaUsuario : 0)
+                + $corrienteUsuario
+                + $sinClasificarUsuario,
+                2
+            )
+            : null;
+        $historialDeuda = $usuarioId > 0
+            ? DB::table('comision_asesor_deuda_movimiento')
+                ->where('asesor_id', $usuarioId)
+                ->orderBy('periodo')
+                ->orderBy('id')
+                ->get()
+                ->groupBy(fn ($movimiento) => substr((string) $movimiento->periodo, 0, 7))
+                ->map(function ($movimientos, string $periodo) {
+                    $primero = $movimientos->first();
+                    $ultimo = $movimientos->last();
+
+                    return [
+                        'periodo' => $periodo,
+                        'saldo_inicial' => (float) $primero->saldo_anterior,
+                        'penalizacion_generada' => round((float) $movimientos
+                            ->where('tipo', 'penalizacion')
+                            ->where('naturaleza', 'cargo')
+                            ->sum('monto'), 2),
+                        'penalizacion_mora_aplicada' => round((float) $movimientos
+                            ->whereIn('tipo', [
+                                'penalizacion_mora_aplicada',
+                                'descuento_aplicado',
+                            ])
+                            ->where('naturaleza', 'abono')
+                            ->sum('monto'), 2),
+                        'ajustes_netos' => round(
+                            (float) $movimientos
+                                ->where('tipo', 'ajuste')
+                                ->where('naturaleza', 'cargo')
+                                ->sum('monto')
+                            - (float) $movimientos
+                                ->where('tipo', 'ajuste')
+                                ->where('naturaleza', 'abono')
+                                ->sum('monto'),
+                            2
+                        ),
+                        'saldo_final' => (float) $ultimo->saldo_posterior,
+                    ];
+                })
+                ->sortKeysDesc()
+                ->take(12)
+                ->sortKeys()
+                ->values()
+                ->all()
+            : [];
 
         return response()->json([
             'mora' => $mora,
@@ -2437,15 +2503,16 @@ class ReportesComisionesGenerales extends Component
                 'penalizacion_historica_autorizable' => $historicaUsuario,
                 'penalizacion_corriente_autorizada' => $corrienteUsuario,
                 'penalizacion_sin_clasificar' => $sinClasificarUsuario,
-                'penalizacion_considerada' => $decision
+                'penalizacion_considerada' => $penalizacionConsideradaUsuario,
+                'deuda_proyectada_antes_comision' => $penalizacionConsideradaUsuario !== null
                     ? round(
-                        ($historicaIncorporada ? $historicaUsuario : 0)
-                        + $corrienteUsuario
-                        + $sinClasificarUsuario,
+                        max($saldoCuenta, 0)
+                        + max($penalizacionConsideradaUsuario - max(-$saldoCuenta, 0), 0),
                         2
                     )
                     : null,
             ],
+            'historial_deuda_usuario' => $historialDeuda,
             'exclusiones' => $exclusiones,
             'liberacion_gradual' => app(GestorLiberacionGradualComision::class)
                 ->estado($datos['fecha_corte']),
@@ -2584,7 +2651,6 @@ class ReportesComisionesGenerales extends Component
             'fecha_corte_historico' => [
                 'required',
                 'date_format:Y-m-d',
-                'before_or_equal:fecha_corte',
             ],
             'decision' => ['required', 'in:incorporar,no_incorporar'],
             'motivo' => ['required', 'string', 'max:2000'],
@@ -2689,7 +2755,7 @@ class ReportesComisionesGenerales extends Component
         );
 
         return response()->json([
-            'message' => 'Borrador oficial completo guardado correctamente.',
+            'message' => 'Comisión preliminar guardada con toda su evidencia y reservas.',
             'proyeccion' => $this->serializarProyeccionRevision($proyeccion),
         ]);
     }
@@ -2710,6 +2776,9 @@ class ReportesComisionesGenerales extends Component
         if (!$proyeccion->snapshotCompleto) {
             abort(409, 'La versión seleccionada no contiene un snapshot completo.');
         }
+        if ($proyeccion->estado === ModelComisionProyeccionPeriodo::ESTADO_CERRADA) {
+            abort(409, 'Una comisión cerrada ya no puede volver a verificarse.');
+        }
 
         $verificacion = $this->verificarProyeccionActual($proyeccion, $usuarioId);
 
@@ -2726,74 +2795,6 @@ class ReportesComisionesGenerales extends Component
         ]);
     }
 
-    public function enviarRevisionProyecciones(Request $request, int $proyeccionId)
-    {
-        $this->exigirPermisoProyeccion(SubMenu::OPCION_COMISIONES_REVISAR_PROYECCION);
-        $datos = $request->validate([
-            'observacion' => ['nullable', 'string', 'max:2000'],
-        ]);
-        $proyeccion = app(GestorProyeccionOficial::class)->enviarRevision(
-            $proyeccionId,
-            (int) Auth::id(),
-            $datos['observacion'] ?? null
-        );
-
-        return response()->json([
-            'message' => 'La versión fue enviada a revisión.',
-            'proyeccion' => $this->serializarProyeccionRevision($proyeccion),
-        ]);
-    }
-
-    public function devolverBorradorProyecciones(Request $request, int $proyeccionId)
-    {
-        $this->exigirPermisoProyeccion(SubMenu::OPCION_COMISIONES_REVISAR_PROYECCION);
-        $datos = $request->validate([
-            'observacion' => ['required', 'string', 'max:2000'],
-        ]);
-        $proyeccion = app(GestorProyeccionOficial::class)->devolverABorrador(
-            $proyeccionId,
-            (int) Auth::id(),
-            $datos['observacion']
-        );
-
-        return response()->json([
-            'message' => 'La versión fue devuelta a borrador.',
-            'proyeccion' => $this->serializarProyeccionRevision($proyeccion),
-        ]);
-    }
-
-    public function autorizarProyecciones(Request $request, int $proyeccionId)
-    {
-        $this->exigirPermisoProyeccion(SubMenu::OPCION_COMISIONES_AUTORIZAR_PROYECCION);
-        $datos = $request->validate([
-            'observacion' => ['required', 'string', 'max:2000'],
-        ]);
-        $usuarioId = (int) Auth::id();
-        $proyeccion = ModelComisionProyeccionPeriodo::query()
-            ->with('snapshotCompleto')
-            ->findOrFail($proyeccionId);
-
-        if (!$proyeccion->snapshotCompleto) {
-            abort(409, 'La versión seleccionada no contiene un snapshot completo.');
-        }
-
-        $verificacion = $this->verificarProyeccionActual($proyeccion, $usuarioId);
-        if (!$verificacion->vigente) {
-            abort(409, 'La versión cambió y no puede autorizarse. Genere un nuevo borrador.');
-        }
-
-        $proyeccion = app(GestorProyeccionOficial::class)->marcarListaParaCierre(
-            $proyeccion->id,
-            $usuarioId,
-            $datos['observacion']
-        );
-
-        return response()->json([
-            'message' => 'La versión quedó lista para cierre. El cierre real continúa deshabilitado.',
-            'proyeccion' => $this->serializarProyeccionRevision($proyeccion),
-        ]);
-    }
-
     public function cerrarProyecciones(Request $request, int $proyeccionId)
     {
         $this->exigirPermisoProyeccion(SubMenu::OPCION_COMISIONES_CERRAR_PROYECCION);
@@ -2805,8 +2806,8 @@ class ReportesComisionesGenerales extends Component
             ->with('snapshotCompleto')
             ->findOrFail($proyeccionId);
 
-        if ($proyeccion->estado !== ModelComisionProyeccionPeriodo::ESTADO_LISTA_CIERRE) {
-            abort(409, 'La versión debe estar lista para cierre.');
+        if ($proyeccion->estado !== ModelComisionProyeccionPeriodo::ESTADO_PRELIMINAR) {
+            abort(409, 'La comisión debe estar en estado preliminar.');
         }
 
         $verificacion = $this->verificarProyeccionActual($proyeccion, $usuarioId);
@@ -2822,7 +2823,7 @@ class ReportesComisionesGenerales extends Component
         $proyeccion = $proyeccion->fresh();
 
         return response()->json([
-            'message' => 'La comisión fue presentada y el período quedó reservado.',
+            'message' => 'La comisión preliminar fue cerrada correctamente.',
             'cierre' => [
                 'id' => $cierre->id,
                 'periodo' => $cierre->periodo->format('Y-m'),
@@ -3009,6 +3010,43 @@ class ReportesComisionesGenerales extends Component
         ]);
         $snapshot = $proyeccion->snapshotCompleto;
         $verificacion = $proyeccion->ultimaVerificacion;
+        $asesorId = (int) data_get($proyeccion->filtros, 'usuario_id', 0);
+        $asesores = $asesorId > 0
+            ? $proyeccion->asesoresResumen->where('asesor_id', $asesorId)->values()
+            : $proyeccion->asesoresResumen;
+        $moraDetalles = $asesorId > 0
+            ? $proyeccion->moraDetalles->where('asesor_id', $asesorId)->values()
+            : $proyeccion->moraDetalles;
+        $asesor = $asesores->first();
+        $resumenMora = $asesorId > 0
+            ? [
+                'saldo_mora_total' => round((float) $moraDetalles->sum('saldo'), 2),
+                'penalizacion_total' => round((float) $moraDetalles->sum('penalizacion'), 2),
+                'penalizacion_autorizada' => round(
+                    (float) $moraDetalles->sum('penalizacion_autorizada'),
+                    2
+                ),
+                'penalizacion_excluida' => round(
+                    (float) $moraDetalles->sum('penalizacion_excluida'),
+                    2
+                ),
+            ]
+            : $snapshot?->resumen_mora;
+        $resumenConsolidado = $asesorId > 0 && $asesor
+            ? [
+                'asesores' => 1,
+                'comision_base_oficial' => (float) $asesor->comision_base_oficial,
+                'comision_final' => (float) $asesor->comision_final,
+                'deuda_siguiente' => (float) $asesor->deuda_siguiente,
+                'credito_siguiente' => (float) $asesor->credito_siguiente,
+            ]
+            : $snapshot?->resumen_consolidado;
+        $detallesCierre = $proyeccion->cierre?->detalles ?? collect();
+        $ajustesCierre = $proyeccion->cierre?->ajustes ?? collect();
+        if ($asesorId > 0) {
+            $detallesCierre = $detallesCierre->where('asesor_id', $asesorId)->values();
+            $ajustesCierre = $ajustesCierre->where('asesor_id', $asesorId)->values();
+        }
 
         return [
             'id' => $proyeccion->id,
@@ -3016,7 +3054,11 @@ class ReportesComisionesGenerales extends Component
             'version' => $proyeccion->version,
             'estado' => $proyeccion->estado,
             'hash_snapshot' => $proyeccion->hash_snapshot,
-            'comision_base_oficial' => (float) $proyeccion->comision_base_oficial,
+            'asesor_id' => $asesorId ?: null,
+            'asesor_nombre' => $asesor?->asesor_nombre,
+            'comision_base_oficial' => $asesor
+                ? (float) $asesor->comision_base_oficial
+                : (float) $proyeccion->comision_base_oficial,
             'snapshot_completo' => $snapshot !== null,
             'verificacion' => $verificacion ? [
                 'vigente' => $verificacion->vigente,
@@ -3026,16 +3068,23 @@ class ReportesComisionesGenerales extends Component
             ] : null,
             'revision' => $snapshot ? [
                 'snapshot' => [
-                    'resumen_mora' => $snapshot->resumen_mora,
+                    'resumen_mora' => $resumenMora,
                     'decision_historica' => $snapshot->decision_historica,
-                    'resumen_consolidado' => $snapshot->resumen_consolidado,
-                    'comision_final' => (float) $snapshot->comision_final,
-                    'deuda_siguiente' => (float) $snapshot->deuda_siguiente,
-                    'credito_siguiente' => (float) $snapshot->credito_siguiente,
+                    'resumen_consolidado' => $resumenConsolidado,
+                    'comision_final' => $asesor
+                        ? (float) $asesor->comision_final
+                        : (float) $snapshot->comision_final,
+                    'deuda_siguiente' => $asesor
+                        ? (float) $asesor->deuda_siguiente
+                        : (float) $snapshot->deuda_siguiente,
+                    'credito_siguiente' => $asesor
+                        ? (float) $asesor->credito_siguiente
+                        : (float) $snapshot->credito_siguiente,
                 ],
                 'diferencias' => $verificacion?->componentes_cambiados ?? [],
-                'asesores_inactivos' => $proyeccion->asesoresResumen
-                    ->where('estado_asesor', '!=', 'activo')
+                'asesores_inactivos' => ($asesorId > 0
+                    ? $asesores
+                    : $asesores->where('estado_asesor', '!=', 'activo'))
                     ->values()
                     ->map(fn ($asesor) => [
                         'asesor_nombre' => $asesor->asesor_nombre,
@@ -3044,7 +3093,7 @@ class ReportesComisionesGenerales extends Component
                         'deuda_siguiente' => (float) $asesor->deuda_siguiente,
                         'requiere_revision' => $asesor->requiere_revision,
                     ])->all(),
-                'exclusiones' => $proyeccion->moraDetalles
+                'exclusiones' => $moraDetalles
                     ->where('excluida', true)
                     ->values()
                     ->map(fn ($detalle) => [
@@ -3071,8 +3120,13 @@ class ReportesComisionesGenerales extends Component
             'cierre' => $proyeccion->cierre ? [
                 'id' => $proyeccion->cierre->id,
                 'estado' => $proyeccion->cierre->estado,
-                'comision_final' => (float) $proyeccion->cierre->comision_final,
-                'cantidad_asesores' => $proyeccion->cierre->cantidad_asesores,
+                'activo' => $proyeccion->cierre->activo,
+                'comision_final' => $asesorId > 0
+                    ? round((float) $detallesCierre->sum('comision_final'), 4)
+                    : (float) $proyeccion->cierre->comision_final,
+                'cantidad_asesores' => $asesorId > 0
+                    ? $detallesCierre->count()
+                    : $proyeccion->cierre->cantidad_asesores,
                 'usuario_nombre' => $proyeccion->cierre->usuario_nombre,
                 'observacion' => $proyeccion->cierre->observacion,
                 'fecha_cierre' => $proyeccion->cierre->fecha_cierre?->toDateTimeString(),
@@ -3089,11 +3143,11 @@ class ReportesComisionesGenerales extends Component
                 'observacion_reapertura' => $proyeccion->cierre->observacion_reapertura,
                 'fecha_reapertura' => $proyeccion->cierre
                     ->fecha_reapertura?->toDateTimeString(),
-                'detalles' => $proyeccion->cierre->detalles->map(fn ($detalle) => [
+                'detalles' => $detallesCierre->map(fn ($detalle) => [
                     'asesor_id' => $detalle->asesor_id,
                     'asesor_nombre' => $detalle->asesor_nombre,
                 ])->values()->all(),
-                'ajustes' => $proyeccion->cierre->ajustes->map(fn ($ajuste) => [
+                'ajustes' => $ajustesCierre->map(fn ($ajuste) => [
                     'id' => $ajuste->id,
                     'asesor_nombre' => $ajuste->asesor_nombre,
                     'periodo_aplicacion' => $ajuste->periodo_aplicacion->format('Y-m'),
@@ -3230,7 +3284,10 @@ class ReportesComisionesGenerales extends Component
         $mora = app(CalculadorMoraGlobalComisiones::class)->calcular(
             $datos['fecha_corte'],
             (float) $datos['porcentaje'],
-            $datos['fecha_corte_historico']
+            $datos['fecha_corte_historico'],
+            ($asesorId = (int) ($datos['usuario_id'] ?? 0)) > 0
+                ? $asesorId
+                : null
         );
         $mora = app(GestorExclusionesMora::class)->aplicar($mora, $periodo);
         $filtros = [
@@ -3250,6 +3307,57 @@ class ReportesComisionesGenerales extends Component
             'estados_usuario' => $estadosUsuario,
             'mora' => $mora,
             'filtros' => $filtros,
+        ];
+    }
+
+    private function excluirParticipacionesReservadas(
+        array $filas,
+        array $excluidas,
+        int $asesorId,
+        string $fechaInicio,
+        string $fechaFin
+    ): array {
+        if (
+            $asesorId <= 0
+            || !DB::getSchemaBuilder()->hasTable('comision_proyeccion_reserva')
+        ) {
+            return [$filas, $excluidas];
+        }
+
+        $reservadas = DB::table('comision_proyeccion_reserva')
+            ->where('asesor_id', $asesorId)
+            ->where('activa', true)
+            ->where(function ($query) use ($fechaInicio, $fechaFin) {
+                $query->whereDate('fecha_inicio', '!=', $fechaInicio)
+                    ->orWhereDate('fecha_fin', '!=', $fechaFin);
+            })
+            ->pluck('clave_participacion')
+            ->flip();
+        if ($reservadas->isEmpty()) {
+            return [$filas, $excluidas];
+        }
+
+        $filtrar = function (array $fila) use ($asesorId, $reservadas): bool {
+            if (
+                (int) ($fila['usuario_id'] ?? 0) !== $asesorId
+                || (int) ($fila['factura_id'] ?? 0) <= 0
+            ) {
+                return true;
+            }
+
+            $clave = hash('sha256', implode('|', [
+                $asesorId,
+                (int) $fila['factura_id'],
+                (int) ($fila['rol_id'] ?? 0),
+                (string) ($fila['capacidad'] ?? ''),
+            ]));
+
+            return !$reservadas->has($clave);
+        };
+
+        return [
+            array_values(array_filter($filas, $filtrar)),
+            array_values(array_filter($excluidas, $filtrar)),
         ];
     }
 

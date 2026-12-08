@@ -154,9 +154,6 @@ $(document).ready(function(){
     $('#btnProyDecisionHistorica').on('click', registrarDecisionHistorica);
     $('#btnProyGuardarBorrador').on('click', guardarBorradorOficial);
     $('#btnProyVerificarCambios').on('click', verificarCambiosProyeccion);
-    $('#btnProyEnviarRevision').on('click', enviarRevisionProyeccion);
-    $('#btnProyAutorizar').on('click', autorizarProyeccion);
-    $('#btnProyDevolverBorrador').on('click', devolverBorradorProyeccion);
     $('#btnProyPrepararCierre').on('click', cerrarProyeccionOficial);
     $('#btnProyMarcarPagada').on('click', marcarProyeccionPagada);
     $('#btnProySolicitarReapertura').on('click', solicitarReaperturaProyeccion);
@@ -632,20 +629,23 @@ function actualizarEtapaProyeccion(etapa, estado, detalle){
 function finalizarProgresoProyeccion(fallos, falloPrincipal){
     fallos = Array.isArray(fallos) ? fallos : [];
     $('#btnProyGenerar').prop('disabled', false);
+    if(!fallos.length){
+        Swal.close();
+        return;
+    }
+
     $('#proyProcesoBarra').css('width', '100%');
     $('#proyProcesoResumen')
-        .css('color', fallos.length ? '#b91c1c' : '#047857')
-        .text(fallos.length
-            ? (falloPrincipal
-                ? 'La proyección no pudo generarse. Revise el mensaje indicado.'
-                : 'La proyección base fue generada, pero una etapa complementaria requiere revisión.')
-            : 'Todos los cálculos finalizaron correctamente.');
+        .css('color', '#b91c1c')
+        .text(falloPrincipal
+            ? 'La proyección no pudo generarse. Revise el mensaje indicado.'
+            : 'La proyección base fue generada, pero una etapa complementaria requiere revisión.');
     Swal.hideLoading();
     Swal.update({
-        icon:fallos.length ? (falloPrincipal ? 'error' : 'warning') : 'success',
-        title:fallos.length ? 'Proceso finalizado con observaciones' : 'Proyección lista',
+        icon:falloPrincipal ? 'error' : 'warning',
+        title:'Proceso finalizado con observaciones',
         showConfirmButton:true,
-        confirmButtonText:fallos.length ? 'Cerrar y revisar' : 'Ver resultados',
+        confirmButtonText:'Cerrar y revisar',
         allowOutsideClick:true,
         allowEscapeKey:true
     });
@@ -1202,11 +1202,42 @@ function renderMoraProyeccion(resp){
     var asesores = Array.isArray(mora.por_asesor) ? mora.por_asesor : [];
     var exclusiones = Array.isArray(resp.exclusiones) ? resp.exclusiones : [];
     var decision = resp.decision_historica || null;
+    var simulacionUsuario = resp.simulacion_usuario || {};
+    var historialDeuda = Array.isArray(resp.historial_deuda_usuario)
+        ? resp.historial_deuda_usuario : [];
 
     $('#proyMoraFacturas').text(resumen.facturas_vencidas || 0);
     $('#proyMoraSaldo').text(fmtMoney(resumen.saldo_mora_total || 0));
     $('#proyMoraPotencial').text(fmtMoney(resumen.penalizacion_total || 0));
     $('#proyMoraAutorizada').text(fmtMoney(resumen.penalizacion_autorizada || 0));
+    $('#proyDeudaAcumulada').text(fmtMoney(simulacionUsuario.deuda_anterior || 0));
+    $('#proyDeudaNueva').text(
+        simulacionUsuario.penalizacion_considerada === null
+            || typeof simulacionUsuario.penalizacion_considerada === 'undefined'
+            ? 'Pendiente'
+            : fmtMoney(simulacionUsuario.penalizacion_considerada || 0)
+    );
+    $('#proyDeudaProyectada').text(
+        simulacionUsuario.deuda_proyectada_antes_comision === null
+            || typeof simulacionUsuario.deuda_proyectada_antes_comision === 'undefined'
+            ? 'Pendiente'
+            : fmtMoney(simulacionUsuario.deuda_proyectada_antes_comision || 0)
+    );
+    $('#proyDeudaAsesorWrap').toggle(!!simulacionUsuario.usuario_id);
+    $('#proyHistorialDeudaEmpty').toggle(
+        !!simulacionUsuario.usuario_id && !historialDeuda.length
+    );
+    $('#proyHistorialDeudaTable').toggle(!!historialDeuda.length);
+    $('#proyHistorialDeudaBody').html(historialDeuda.map(function(item){
+        return '<tr>'
+            +'<td>'+esc(item.periodo || '—')+'</td>'
+            +'<td class="text-right">'+esc(fmtMoney(item.saldo_inicial || 0))+'</td>'
+            +'<td class="text-right">'+esc(fmtMoney(item.penalizacion_generada || 0))+'</td>'
+            +'<td class="text-right">'+esc(fmtMoney(item.penalizacion_mora_aplicada || 0))+'</td>'
+            +'<td class="text-right">'+esc(fmtMoney(item.ajustes_netos || 0))+'</td>'
+            +'<td class="text-right"><strong>'+esc(fmtMoney(item.saldo_final || 0))+'</strong></td>'
+            +'</tr>';
+    }).join(''));
     $('#btnProyDescargarFacturasMora').prop(
         'disabled',
         !Array.isArray(mora.detalle) || !mora.detalle.length
@@ -1216,16 +1247,27 @@ function renderMoraProyeccion(resp){
 
     var mensajeDecision = decision
         ? 'Decisión histórica v' + decision.version + ': '
-            + (decision.decision === 'incorporar' ? 'incorporar al descuento' : 'no incorporar al descuento') + '.'
+            + (decision.decision === 'incorporar'
+                ? 'aplicar como penalización por mora'
+                : 'no aplicar como penalización por mora') + '.'
+            + (decision.decision === 'incorporar'
+                ? ''
+                : ' No aumenta la deuda acumulada en este corte; las facturas vencidas continúan en cartera y se recalculan en el siguiente mes.')
         : 'La mora histórica todavía no tiene una decisión registrada; el cierre permanece bloqueado.';
     $('#proyMoraStatus')
         .removeClass('alert-info alert-danger alert-secondary alert-success alert-warning')
         .addClass(decision ? 'alert-success' : 'alert-warning')
         .html('<strong>Simulación recurrente mensual.</strong> ' + esc(mensajeDecision));
     var permisos = resp.permisos_flujo || {};
-    $('#btnProyDecisionHistorica').toggle(
-        !decision && !!(resp.simulacion || {}).bloqueada_por_historico
-            && !!permisos.decidir_historica
+    var simulacion = resp.simulacion || {};
+    var hayCarteraHistorica = !!decision
+        || parseFloat(simulacion.penalizacion_historica_autorizable || 0) > 0
+        || !!simulacion.bloqueada_por_historico;
+    $('#proyDecisionHistoricaAccion').toggle(
+        hayCarteraHistorica && !!permisos.decidir_historica
+    );
+    $('#proyDecisionHistoricaTexto').text(
+        decision ? 'Cambiar decisión sobre mora' : 'Decidir si aplicar la mora'
     );
 
     if(dtProyMora){
@@ -1233,34 +1275,6 @@ function renderMoraProyeccion(resp){
         $('#dtProyMora tbody').empty();
     }
 
-    function descargarFacturasMora(){
-        var filtros = proyeccionesFiltrosActuales || getFiltrosProyecciones();
-        var fechaCorte = normalizeDateInput($('#proyFechaCorteMora').val() || filtros.fechaFin || '');
-        var corteHistorico = normalizeDateInput($('#proyCorteHistorico').val());
-        var porcentaje = parseFloat($('#proyPorcentajeMora').val() || 0);
-        if(!fechaCorte || !corteHistorico || porcentaje <= 0) return;
-
-        var form = document.createElement('form');
-        form.method = 'POST';
-        form.action = '/comision/reporte/proyecciones/mora/exportar-facturas';
-        form.style.display = 'none';
-        [
-            ['_token', $('meta[name="csrf-token"]').attr('content')],
-            ['fecha_corte', fechaCorte],
-            ['fecha_corte_historico', corteHistorico],
-            ['porcentaje', porcentaje],
-            ['usuario_id', filtros.usuario_id || '']
-        ].forEach(function(item){
-            var input = document.createElement('input');
-            input.type = 'hidden';
-            input.name = item[0];
-            input.value = item[1] || '';
-            form.appendChild(input);
-        });
-        document.body.appendChild(form);
-        form.submit();
-        document.body.removeChild(form);
-    }
     dtProyMora = $('#dtProyMora').DataTable({
         data: asesores,
         processing:false,
@@ -1320,6 +1334,89 @@ function renderMoraProyeccion(resp){
     }
 }
 
+function descargarFacturasMora(){
+    var filtros = proyeccionesFiltrosActuales || getFiltrosProyecciones();
+    var fechaCorte = normalizeDateInput($('#proyFechaCorteMora').val() || filtros.fechaFin || '');
+    var corteHistorico = normalizeDateInput($('#proyCorteHistorico').val());
+    var porcentaje = parseFloat($('#proyPorcentajeMora').val() || 0);
+    if(!fechaCorte || !corteHistorico || porcentaje <= 0){
+        Swal.fire({
+            icon:'warning',
+            title:'Parámetros incompletos',
+            text:'Genere nuevamente la proyección antes de descargar las facturas.'
+        });
+        return;
+    }
+
+    var datos = new FormData();
+    datos.append('fecha_corte', fechaCorte);
+    datos.append('fecha_corte_historico', corteHistorico);
+    datos.append('porcentaje', porcentaje);
+    if(filtros.usuario_id) datos.append('usuario_id', filtros.usuario_id);
+
+    var $boton = $('#btnProyDescargarFacturasMora');
+    $boton.prop('disabled', true)
+        .html('<i class="fa fa-spinner fa-spin"></i> Preparando');
+    Swal.fire({
+        title:'Preparando Excel',
+        text:'Consultando el detalle fiscal de las facturas vencidas...',
+        allowOutsideClick:false,
+        allowEscapeKey:false,
+        showConfirmButton:false,
+        didOpen:function(){ Swal.showLoading(); }
+    });
+
+    fetch('/comision/reporte/proyecciones/mora/exportar-facturas', {
+        method:'POST',
+        headers:{
+            'X-CSRF-TOKEN':$('meta[name="csrf-token"]').attr('content'),
+            'Accept':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        },
+        body:datos
+    }).then(function(response){
+        if(!response.ok){
+            return response.text().then(function(texto){
+                var mensaje = 'No fue posible descargar las facturas vencidas.';
+                try {
+                    var payload = JSON.parse(texto);
+                    mensaje = payload.message || payload.error || mensaje;
+                } catch (error) {
+                    if(texto && texto.length < 300) mensaje = texto;
+                }
+                throw new Error(mensaje);
+            });
+        }
+        return response.blob().then(function(blob){
+            return {blob:blob,disposicion:response.headers.get('content-disposition') || ''};
+        });
+    }).then(function(resultado){
+        var nombre = 'facturas_mora_'+fechaCorte+'.xlsx';
+        var coincidencia = resultado.disposicion.match(/filename\*?=(?:UTF-8'')?["']?([^"';]+)/i);
+        if(coincidencia && coincidencia[1]){
+            try { nombre = decodeURIComponent(coincidencia[1]); }
+            catch (error) { nombre = coincidencia[1]; }
+        }
+        var url = window.URL.createObjectURL(resultado.blob);
+        var enlace = document.createElement('a');
+        enlace.href = url;
+        enlace.download = nombre;
+        document.body.appendChild(enlace);
+        enlace.click();
+        enlace.remove();
+        window.setTimeout(function(){ window.URL.revokeObjectURL(url); }, 1000);
+        Swal.close();
+    }).catch(function(error){
+        Swal.fire({
+            icon:'error',
+            title:'Descarga no disponible',
+            text:error.message || 'No fue posible descargar las facturas vencidas.'
+        });
+    }).finally(function(){
+        $boton.prop('disabled', false)
+            .html('<i class="fa fa-file-excel-o"></i> Descargar');
+    });
+}
+
 function actualizarResumenFase10(){
     var comisionBase = (parseFloat(window._comisionEscalaActual || 0) || 0)
         + (parseFloat(window._comisionPolAnteriorActual || 0) || 0);
@@ -1330,7 +1427,6 @@ function actualizarResumenFase10(){
     var simulacionUsuario = moraResp.simulacion_usuario || {};
     var decision = moraResp.decision_historica || null;
     var simulacion = moraResp.simulacion || {};
-    var liberacion = moraResp.liberacion_gradual || {};
     var politicaLista = window.politicaAnteriorTotalesActual !== null;
     var moraLista = !!moraResp.mora;
     var penalizacion = simulacionUsuario.penalizacion_considerada;
@@ -1363,19 +1459,25 @@ function actualizarResumenFase10(){
     if(tieneProyeccion && !politicaLista) mensajes.push('La Política Anterior aún no está resuelta.');
     if(!moraLista) mensajes.push('La simulación de mora aún no está disponible.');
     if(moraLista && simulacion.bloqueada_por_historico) mensajes.push('Falta la decisión sobre la cartera histórica.');
-    if(resultado) mensajes.push('Resultado preliminar listo; no se ha guardado ni descontado ningún valor.');
+    if(resultado) mensajes.push('Resultado listo para guardarse como comisión preliminar auditable.');
     $('#proyFlujoAviso').text(mensajes.join(' '));
 
     var proyeccionGuardada = moraResp.proyeccion_oficial || null;
+    var estado = proyeccionGuardada ? proyeccionGuardada.estado : '';
+    var estaCerrada = estado === 'cerrada';
     var permisos = (proyeccionGuardada && proyeccionGuardada.permisos)
         || moraResp.permisos_flujo || {};
     var historicoListo = moraLista && !simulacion.bloqueada_por_historico;
     var puedeGuardar = !!permisos.crear_borrador
-        && tieneProyeccion && politicaLista && moraLista && historicoListo;
+        && tieneProyeccion && politicaLista && moraLista && historicoListo
+        && !estaCerrada;
     $('#btnProyGuardarBorrador').prop('disabled', !puedeGuardar);
     var puedeVerificar = !!(proyeccionGuardada && proyeccionGuardada.snapshot_completo);
     var verificacion = puedeVerificar ? proyeccionGuardada.verificacion : null;
-    $('#btnProyVerificarCambios').prop('disabled', !puedeVerificar || !permisos.revisar);
+    $('#btnProyVerificarCambios').prop(
+        'disabled',
+        !puedeVerificar || !permisos.revisar || estaCerrada
+    );
     if(verificacion){
         var componentes = Array.isArray(verificacion.componentes_cambiados)
             ? verificacion.componentes_cambiados : [];
@@ -1400,59 +1502,42 @@ function actualizarResumenFase10(){
             ? 'Decisión histórica registrada'
             : 'No existe cartera histórica que requiera decisión'},
         {ok:!!proyeccionGuardada,text:proyeccionGuardada
-            ? 'Versión oficial v'+proyeccionGuardada.version+' ('+proyeccionGuardada.estado+')'
+            ? 'Comisión v'+proyeccionGuardada.version+' ('+proyeccionGuardada.estado+')'
                 +(proyeccionGuardada.snapshot_completo ? ' con snapshot completo' : '')
-            : 'Versión oficial del período pendiente'},
-        {ok:!!(verificacion && verificacion.vigente),text:verificacion
-            ? (verificacion.vigente
-                ? 'Versión verificada sin cambios posteriores'
-                : 'Versión desactualizada; debe generarse un nuevo borrador')
-            : 'Verificación de cambios posteriores pendiente'}
+            : 'Comisión preliminar pendiente'}
     ];
     $('#proyCierreChecklist').html(checklist.map(function(item){
         return '<div style="padding:7px 0;border-bottom:1px solid #f1f5f9;">'
             + '<i class="fa '+(item.ok?'fa-check-circle':'fa-clock')+' mr-2" style="color:'+(item.ok?'#059669':'#d97706')+';"></i>'
             + esc(item.text)+'</div>';
     }).join(''));
-    renderLiberacionGradual(liberacion, permisos);
-
-    var estado = proyeccionGuardada ? proyeccionGuardada.estado : '';
-    $('#btnProyEnviarRevision').prop(
-        'disabled',
-        !proyeccionGuardada || estado !== 'borrador' || !permisos.revisar
-    );
-    $('#btnProyAutorizar').prop(
-        'disabled',
-        !proyeccionGuardada || estado !== 'en_revision'
-            || !(verificacion && verificacion.vigente) || !permisos.autorizar
-    );
-    $('#btnProyDevolverBorrador').prop(
-        'disabled',
-        !proyeccionGuardada || estado !== 'en_revision' || !permisos.revisar
-    );
     $('#btnProyPrepararCierre').prop(
         'disabled',
-        !proyeccionGuardada || estado !== 'lista_cierre' || !permisos.cerrar
-            || (!!liberacion.primer_cierre_pendiente && !liberacion.lista_para_primer_cierre)
+        !proyeccionGuardada || estaCerrada
+            || estado !== 'preliminar' || !permisos.cerrar
     );
     var cierre = proyeccionGuardada ? proyeccionGuardada.cierre : null;
-    var estadoCierre = cierre ? (cierre.estado || 'presentada') : '';
+    var cierreActivo = !!(cierre && cierre.activo);
+    var pagada = !!(cierre && cierre.fecha_pago);
+    var reaperturaSolicitada = !!(cierre && cierre.fecha_solicitud_reapertura);
     $('#proyCierreEstado').toggle(!!cierre).text(cierre
-        ? 'Comisión '+estadoCierre+' por '+(cierre.usuario_nombre || 'usuario')
+        ? 'Comisión '+(estado === 'cerrada' ? 'cerrada' : 'preliminar reabierta')
+            +' por '+(cierre.usuario_nombre || 'usuario')
             +' el '+(cierre.fecha_cierre || '')+'. Comisión final: '
-            +fmtMoney(cierre.comision_final || 0)+'.'
+            +fmtMoney(cierre.comision_final || 0)+(pagada ? '. Pago registrado.' : '.')
         : '');
     $('#btnProyMarcarPagada').toggle(
-        !!cierre && estadoCierre === 'presentada' && !!permisos.pagar
+        cierreActivo && !pagada && !!permisos.pagar
     );
     $('#btnProySolicitarReapertura').toggle(
-        !!cierre && estadoCierre === 'presentada' && !!permisos.solicitar_reapertura
+        cierreActivo && !pagada && !reaperturaSolicitada
+            && !!permisos.solicitar_reapertura
     );
     $('#btnProyAutorizarReapertura').toggle(
-        !!cierre && estadoCierre === 'solicitud_reapertura' && !!permisos.reabrir
+        cierreActivo && !pagada && reaperturaSolicitada && !!permisos.reabrir
     );
     $('#btnProyRegistrarAjuste').toggle(
-        !!cierre && estadoCierre === 'pagada' && !!permisos.ajustar
+        cierreActivo && pagada && !!permisos.ajustar
     );
     $('#btnProyDescargarAnexoMora').toggle(!!cierre && !!permisos.cerrar);
     renderRevisionProyeccion(proyeccionGuardada);
@@ -1512,25 +1597,29 @@ function registrarDecisionHistorica(){
     var fechaCorte = normalizeDateInput($('#proyFechaCorteMora').val() || filtros.fechaFin || '');
     var corteHistorico = normalizeDateInput($('#proyCorteHistorico').val());
     var porcentaje = parseFloat($('#proyPorcentajeMora').val() || 0);
+    var vigente = (proyeccionMoraActual || {}).decision_historica || null;
+    var aplicarMarcada = !vigente || vigente.decision === 'incorporar';
 
     Swal.fire({
         icon:'warning',
-        title:'Decisión sobre cartera histórica',
+        title: vigente ? 'Cambiar decisión sobre mora' : 'Decisión sobre mora',
         html:'<div style="text-align:left;margin:0 auto;max-width:430px;">'
-            +'<label style="display:block;font-weight:700;margin-bottom:8px;color:#374151;">Tratamiento de la cartera</label>'
+            +'<label style="display:block;font-weight:700;margin-bottom:8px;color:#374151;">¿Se aplicará la penalización histórica a esta comisión?</label>'
             +'<label style="display:flex;align-items:flex-start;gap:10px;padding:12px 14px;'
             +'border:1px solid #d1d5db;border-radius:8px;margin-bottom:10px;cursor:pointer;">'
-            +'<input type="radio" name="swalDecisionHistorica" value="incorporar" checked '
+            +'<input type="radio" name="swalDecisionHistorica" value="incorporar" '
+            +(aplicarMarcada ? 'checked ' : '')
             +'style="margin-top:4px;flex:0 0 auto;">'
-            +'<span><strong style="display:block;color:#111827;">Incorporar al descuento</strong>'
-            +'<small style="color:#6b7280;">La penalización histórica se incluirá en el cálculo oficial.</small></span>'
+            +'<span><strong style="display:block;color:#111827;">Sí, aplicar a la comisión</strong>'
+            +'<small style="color:#6b7280;">La penalización histórica se incluirá en el cálculo oficial de este corte.</small></span>'
             +'</label>'
             +'<label style="display:flex;align-items:flex-start;gap:10px;padding:12px 14px;'
             +'border:1px solid #d1d5db;border-radius:8px;margin-bottom:16px;cursor:pointer;">'
             +'<input type="radio" name="swalDecisionHistorica" value="no_incorporar" '
+            +(!aplicarMarcada ? 'checked ' : '')
             +'style="margin-top:4px;flex:0 0 auto;">'
-            +'<span><strong style="display:block;color:#111827;">No incorporar al descuento</strong>'
-            +'<small style="color:#6b7280;">La cartera quedará documentada sin afectar el descuento.</small></span>'
+            +'<span><strong style="display:block;color:#111827;">No aplicar en este corte</strong>'
+            +'<small style="color:#6b7280;">No afectará esta comisión. Las facturas seguirán vencidas y se recalcularán el próximo mes.</small></span>'
             +'</label>'
             +'<label for="swalMotivoHistorico" style="display:block;font-weight:700;'
             +'margin-bottom:8px;color:#374151;">Motivo de la decisión</label>'
@@ -1539,7 +1628,7 @@ function registrarDecisionHistorica(){
             +'box-sizing:border-box;padding:12px;border:1px solid #d1d5db;border-radius:8px;'
             +'resize:vertical;font:inherit;"></textarea></div>',
         showCancelButton:true,
-        confirmButtonText:'Registrar decisión',
+        confirmButtonText: vigente ? 'Guardar nueva decisión' : 'Registrar decisión',
         cancelButtonText:'Cancelar',
         preConfirm:function(){
             var decision = String(
@@ -1648,14 +1737,14 @@ function renderRevisionProyeccion(proyeccion){
         ? diferencias.map(function(item){ return '<span class="badge badge-danger mr-1 mb-1">'+esc(item)+'</span>'; }).join('')
         : '<span class="text-success"><i class="fa fa-check-circle mr-1"></i>Sin diferencias detectadas.</span>');
 
-    var inactivos = Array.isArray(revision.asesores_inactivos) ? revision.asesores_inactivos : [];
-    $('#proyRevisionInactivos').html(inactivos.length
-        ? inactivos.map(function(item){
+    var asesoresRevision = Array.isArray(revision.asesores_inactivos) ? revision.asesores_inactivos : [];
+    $('#proyRevisionInactivos').html(asesoresRevision.length
+        ? asesoresRevision.map(function(item){
             return '<div class="mb-1"><strong>'+esc(item.asesor_nombre || 'Sin asesor')+'</strong>'
                 +' · '+esc(item.estado_asesor || 'desconocido')
                 +' · comisión '+esc(fmtMoney(item.comision_final || 0))+'</div>';
         }).join('')
-        : '<span class="text-success">No hay asesores inactivos en el snapshot.</span>');
+        : '<span class="text-success">El asesor proyectado no presenta alertas de estado.</span>');
 
     var exclusiones = Array.isArray(revision.exclusiones) ? revision.exclusiones : [];
     $('#proyRevisionExclusiones').html(exclusiones.length
@@ -1687,10 +1776,10 @@ function guardarBorradorOficial(){
 
     Swal.fire({
         icon:'question',
-        title:'Guardar borrador oficial',
-        text:'Se congelarán Proyecciones, Política Anterior, mora, exclusiones y saldos por asesor. No se realizará ningún cierre ni movimiento de deuda.',
+        title:'Guardar comisión preliminar',
+        text:'Se congelarán facturas, líneas, reglas, Política Anterior, mora, exclusiones, saldos y totales. También se reservará el rango para esta persona.',
         showCancelButton:true,
-        confirmButtonText:'Guardar borrador',
+        confirmButtonText:'Guardar preliminar',
         cancelButtonText:'Cancelar'
     }).then(function(resultado){
         if(!resultado.isConfirmed) return;
@@ -1718,15 +1807,15 @@ function guardarBorradorOficial(){
             actualizarResumenFase10();
             Swal.fire({
                 icon:'success',
-                title:'Borrador oficial guardado',
-                text:'Versión '+(resp.proyeccion ? resp.proyeccion.version : '')+' preparada para revisión.'
+                title:'Comisión preliminar guardada',
+                text:'Versión '+(resp.proyeccion ? resp.proyeccion.version : '')+' guardada y reservada.'
             });
         }).fail(function(xhr){
             var mensaje = (xhr.responseJSON && (xhr.responseJSON.message || xhr.responseJSON.error))
                 || 'No fue posible guardar el borrador oficial.';
-            Swal.fire({icon:'error',title:'Borrador oficial',text:mensaje});
+            Swal.fire({icon:'error',title:'Comisión preliminar',text:mensaje});
         }).always(function(){
-            $('#btnProyGuardarBorrador').html('<i class="fa fa-save"></i> Guardar borrador oficial');
+            $('#btnProyGuardarBorrador').html('<i class="fa fa-save"></i> Guardar comisión preliminar');
             actualizarResumenFase10();
         });
     });
@@ -1768,48 +1857,21 @@ function verificarCambiosProyeccion(){
     });
 }
 
-function enviarRevisionProyeccion(){
-    solicitarTransicionProyeccion(
-        'enviar-revision',
-        'Enviar versión a revisión',
-        'Puede agregar una observación para la persona revisora.',
-        false
-    );
-}
-
-function autorizarProyeccion(){
-    solicitarTransicionProyeccion(
-        'autorizar',
-        'Autorizar versión oficial',
-        'La vigencia se verificará nuevamente. Esta acción no ejecuta el cierre real.',
-        true
-    );
-}
-
-function devolverBorradorProyeccion(){
-    solicitarTransicionProyeccion(
-        'devolver-borrador',
-        'Devolver versión a borrador',
-        'Describa obligatoriamente los ajustes que deben realizarse.',
-        true
-    );
-}
-
 function cerrarProyeccionOficial(){
     var proyeccion = (proyeccionMoraActual || {}).proyeccion_oficial || null;
     if(!proyeccion || !proyeccion.id) return;
 
     Swal.fire({
         icon:'warning',
-        title:'Presentar comisión oficialmente',
-        text:'Se registrarán penalizaciones, descuentos y saldos; el rango quedará reservado hasta una reapertura. Esta acción no corresponde a una simulación.',
+        title:'Cerrar comisión',
+        text:'Se verificará la comisión preliminar y se registrarán las penalizaciones por mora aplicadas y los saldos. La evidencia y sus reservas permanecerán congeladas.',
         input:'textarea',
         inputLabel:'Observación obligatoria',
         inputPlaceholder:'Describa la autorización de la presentación...',
         inputAttributes:{maxlength:2000},
         showCancelButton:true,
         confirmButtonColor:'#dc2626',
-        confirmButtonText:'Presentar comisión',
+        confirmButtonText:'Cerrar comisión',
         cancelButtonText:'Cancelar',
         preConfirm:function(valor){
             if(!String(valor || '').trim()){
@@ -1822,7 +1884,7 @@ function cerrarProyeccionOficial(){
         if(!resultado.isConfirmed) return;
 
         $('#btnProyPrepararCierre').prop('disabled', true)
-            .html('<i class="fa fa-spinner fa-spin"></i> Presentando...');
+            .html('<i class="fa fa-spinner fa-spin"></i> Cerrando...');
         $.ajax({
             url:'/comision/reporte/proyecciones/'+proyeccion.id+'/cerrar',
             method:'POST',
@@ -1832,14 +1894,14 @@ function cerrarProyeccionOficial(){
         }).done(function(resp){
             proyeccionMoraActual.proyeccion_oficial = resp.proyeccion || proyeccion;
             actualizarResumenFase10();
-            Swal.fire({icon:'success',title:'Comisión presentada',text:resp.message || ''});
+            Swal.fire({icon:'success',title:'Comisión cerrada',text:resp.message || ''});
         }).fail(function(xhr){
             var mensaje = (xhr.responseJSON && (xhr.responseJSON.message || xhr.responseJSON.error))
-                || 'No fue posible presentar la comisión.';
-            Swal.fire({icon:'error',title:'Presentación bloqueada',text:mensaje});
+                || 'No fue posible cerrar la comisión.';
+            Swal.fire({icon:'error',title:'Cierre bloqueado',text:mensaje});
         }).always(function(){
             $('#btnProyPrepararCierre')
-                .html('<i class="fa fa-paper-plane"></i> Presentar comisión oficialmente');
+                .html('<i class="fa fa-lock"></i> Cerrar comisión');
             actualizarResumenFase10();
         });
     });
@@ -1976,49 +2038,6 @@ function descargarAnexoMoraOficial(){
     if(!proyeccion || !proyeccion.id || !proyeccion.cierre) return;
     window.location.href = '/comision/reporte/proyecciones/'
         +proyeccion.id+'/anexo-mora';
-}
-
-function solicitarTransicionProyeccion(accion, titulo, texto, observacionRequerida){
-    var proyeccion = (proyeccionMoraActual || {}).proyeccion_oficial || null;
-    if(!proyeccion || !proyeccion.id) return;
-
-    Swal.fire({
-        icon:'question',
-        title:titulo,
-        text:texto,
-        input:'textarea',
-        inputLabel:'Observación',
-        inputPlaceholder:'Escriba una observación...',
-        inputAttributes:{maxlength:2000},
-        showCancelButton:true,
-        confirmButtonText:'Confirmar',
-        cancelButtonText:'Cancelar',
-        preConfirm:function(valor){
-            if(observacionRequerida && !String(valor || '').trim()){
-                Swal.showValidationMessage('La observación es obligatoria.');
-                return false;
-            }
-            return String(valor || '').trim();
-        }
-    }).then(function(resultado){
-        if(!resultado.isConfirmed) return;
-
-        $.ajax({
-            url:'/comision/reporte/proyecciones/'+proyeccion.id+'/'+accion,
-            method:'POST',
-            data:JSON.stringify({observacion:resultado.value || null}),
-            contentType:'application/json',
-            headers:{'X-CSRF-TOKEN':$('meta[name="csrf-token"]').attr('content')}
-        }).done(function(resp){
-            proyeccionMoraActual.proyeccion_oficial = resp.proyeccion || proyeccion;
-            actualizarResumenFase10();
-            Swal.fire({icon:'success',title:'Flujo actualizado',text:resp.message || ''});
-        }).fail(function(xhr){
-            var mensaje = (xhr.responseJSON && (xhr.responseJSON.message || xhr.responseJSON.error))
-                || 'No fue posible actualizar el estado de la versión.';
-            Swal.fire({icon:'error',title:'Flujo de revisión',text:mensaje});
-        });
-    });
 }
 
 function redirigirCalculoPoliticaAnterior(){

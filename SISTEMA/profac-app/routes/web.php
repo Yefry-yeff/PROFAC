@@ -302,9 +302,6 @@ Route::middleware(['auth:sanctum', 'verified', 'check.password.change'])->group(
     Route::post('/comision/reporte/proyecciones/liberacion-hito', [ReportesComisionesGenerales::class, 'registrarHitoLiberacionProyecciones']);
     Route::post('/comision/reporte/proyecciones/borrador', [ReportesComisionesGenerales::class, 'guardarBorradorProyecciones']);
     Route::post('/comision/reporte/proyecciones/{proyeccionId}/verificar-cambios', [ReportesComisionesGenerales::class, 'verificarCambiosProyecciones']);
-    Route::post('/comision/reporte/proyecciones/{proyeccionId}/enviar-revision', [ReportesComisionesGenerales::class, 'enviarRevisionProyecciones']);
-    Route::post('/comision/reporte/proyecciones/{proyeccionId}/autorizar', [ReportesComisionesGenerales::class, 'autorizarProyecciones']);
-    Route::post('/comision/reporte/proyecciones/{proyeccionId}/devolver-borrador', [ReportesComisionesGenerales::class, 'devolverBorradorProyecciones']);
     Route::post('/comision/reporte/proyecciones/{proyeccionId}/cerrar', [ReportesComisionesGenerales::class, 'cerrarProyecciones']);
     Route::post('/comision/reporte/proyecciones/{proyeccionId}/marcar-pagada', [ReportesComisionesGenerales::class, 'marcarPagadaProyecciones']);
     Route::post('/comision/reporte/proyecciones/{proyeccionId}/solicitar-reapertura', [ReportesComisionesGenerales::class, 'solicitarReaperturaProyecciones']);

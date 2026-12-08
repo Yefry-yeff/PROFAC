@@ -8,9 +8,7 @@ use App\Models\Comisiones\ModelComisionProyeccionPeriodo;
 use App\Support\Comisiones\ProyeccionOficial;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use InvalidArgumentException;
-use RuntimeException;
 
 class GestorProyeccionOficial
 {
@@ -34,6 +32,12 @@ class GestorProyeccionOficial
 
         if ($usuarioId <= 0) {
             throw new InvalidArgumentException('El usuario creador es requerido.');
+        }
+        $asesorId = (int) ($filtros['usuario_id'] ?? 0);
+        if ($asesorId <= 0) {
+            throw new InvalidArgumentException(
+                'La Proyección Oficial debe corresponder a una persona específica.'
+            );
         }
 
         $oficial = ProyeccionOficial::consolidar(
@@ -72,6 +76,7 @@ class GestorProyeccionOficial
             $excluidas,
             $politicaAnteriorPorUsuario,
             $filtros,
+            $asesorId,
             $usuarioId,
             $observacion,
             $oficial,
@@ -79,16 +84,19 @@ class GestorProyeccionOficial
         ) {
             $version = ((int) DB::table('comision_proyeccion_periodo')
                 ->where('periodo', $periodo)
+                ->where('asesor_id', $asesorId)
                 ->lockForUpdate()
                 ->max('version')) + 1;
 
             $totales = $oficial['totales'];
             $proyeccion = ModelComisionProyeccionPeriodo::create([
                 'periodo' => $periodo,
+                'asesor_id' => $asesorId,
                 'fecha_inicio' => $inicio->toDateString(),
                 'fecha_fin' => $fin->toDateString(),
                 'version' => $version,
-                'estado' => ModelComisionProyeccionPeriodo::ESTADO_BORRADOR,
+                'es_version_activa' => true,
+                'estado' => ModelComisionProyeccionPeriodo::ESTADO_PRELIMINAR,
                 'contrato_version' => $oficial['contrato_version'],
                 'filtros' => $filtros,
                 'resumen_oficial' => $oficial,
@@ -121,138 +129,12 @@ class GestorProyeccionOficial
             $this->registrarEstado(
                 $proyeccion,
                 null,
-                ModelComisionProyeccionPeriodo::ESTADO_BORRADOR,
+                ModelComisionProyeccionPeriodo::ESTADO_PRELIMINAR,
                 $usuarioId,
                 $observacion
             );
 
             return $proyeccion->load(['detalles', 'estadosLog']);
-        }, 3);
-    }
-
-    public function enviarRevision(
-        int $proyeccionId,
-        int $usuarioId,
-        ?string $observacion = null
-    ): ModelComisionProyeccionPeriodo {
-        return $this->transicionar(
-            $proyeccionId,
-            ModelComisionProyeccionPeriodo::ESTADO_EN_REVISION,
-            $usuarioId,
-            $observacion
-        );
-    }
-
-    public function marcarListaParaCierre(
-        int $proyeccionId,
-        int $usuarioId,
-        string $observacion
-    ): ModelComisionProyeccionPeriodo {
-        if (trim($observacion) === '') {
-            throw new InvalidArgumentException('La observación es requerida para autorizar la versión.');
-        }
-
-        return $this->transicionar(
-            $proyeccionId,
-            ModelComisionProyeccionPeriodo::ESTADO_LISTA_CIERRE,
-            $usuarioId,
-            $observacion
-        );
-    }
-
-    public function devolverABorrador(
-        int $proyeccionId,
-        int $usuarioId,
-        string $observacion
-    ): ModelComisionProyeccionPeriodo {
-        if (trim($observacion) === '') {
-            throw new InvalidArgumentException('La observación es requerida para devolver a borrador.');
-        }
-
-        return $this->transicionar(
-            $proyeccionId,
-            ModelComisionProyeccionPeriodo::ESTADO_BORRADOR,
-            $usuarioId,
-            $observacion
-        );
-    }
-
-    private function transicionar(
-        int $proyeccionId,
-        string $estadoNuevo,
-        int $usuarioId,
-        ?string $observacion
-    ): ModelComisionProyeccionPeriodo {
-        if ($usuarioId <= 0) {
-            throw new InvalidArgumentException('El usuario que realiza la transición es requerido.');
-        }
-
-        return DB::transaction(function () use (
-            $proyeccionId,
-            $estadoNuevo,
-            $usuarioId,
-            $observacion
-        ) {
-            $proyeccion = ModelComisionProyeccionPeriodo::query()
-                ->lockForUpdate()
-                ->findOrFail($proyeccionId);
-            $estadoAnterior = $proyeccion->estado;
-
-            $permitidas = [
-                ModelComisionProyeccionPeriodo::ESTADO_BORRADOR => [
-                    ModelComisionProyeccionPeriodo::ESTADO_EN_REVISION,
-                ],
-                ModelComisionProyeccionPeriodo::ESTADO_EN_REVISION => [
-                    ModelComisionProyeccionPeriodo::ESTADO_BORRADOR,
-                    ModelComisionProyeccionPeriodo::ESTADO_LISTA_CIERRE,
-                ],
-                ModelComisionProyeccionPeriodo::ESTADO_LISTA_CIERRE => [
-                    ModelComisionProyeccionPeriodo::ESTADO_EN_REVISION,
-                ],
-            ];
-
-            if (!in_array($estadoNuevo, $permitidas[$estadoAnterior] ?? [], true)) {
-                throw new RuntimeException(
-                    "No se permite cambiar la proyección de {$estadoAnterior} a {$estadoNuevo}."
-                );
-            }
-
-            if ($estadoNuevo === ModelComisionProyeccionPeriodo::ESTADO_LISTA_CIERRE
-                && Schema::hasTable('comision_proyeccion_snapshot_completo')
-                && $proyeccion->snapshotCompleto()->exists()) {
-                $verificacion = $proyeccion->ultimaVerificacion()->first();
-
-                if (!$verificacion
-                    || !$verificacion->vigente
-                    || !hash_equals(
-                        (string) $proyeccion->hash_snapshot,
-                        (string) $verificacion->hash_snapshot_actual
-                    )) {
-                    throw new RuntimeException(
-                        'La versión debe verificarse sin cambios antes de quedar lista para cierre.'
-                    );
-                }
-            }
-
-            $cambios = ['estado' => $estadoNuevo];
-            if ($estadoNuevo === ModelComisionProyeccionPeriodo::ESTADO_LISTA_CIERRE) {
-                $cambios['usuario_autorizador'] = $usuarioId;
-                $cambios['fecha_autorizacion'] = now();
-            } elseif ($estadoAnterior === ModelComisionProyeccionPeriodo::ESTADO_LISTA_CIERRE) {
-                $cambios['usuario_autorizador'] = null;
-                $cambios['fecha_autorizacion'] = null;
-            }
-
-            $proyeccion->update($cambios);
-            $this->registrarEstado(
-                $proyeccion,
-                $estadoAnterior,
-                $estadoNuevo,
-                $usuarioId,
-                $observacion
-            );
-
-            return $proyeccion->fresh(['detalles', 'estadosLog']);
         }, 3);
     }
 

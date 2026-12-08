@@ -152,6 +152,24 @@ class ConsolidadorProyeccionMoraTest extends TestCase
         $this->assertEquals(3.0, $resultado['resumen']['penalizacion_nueva_autorizada']);
     }
 
+    public function test_selected_advisor_scope_excludes_other_advisors_and_balances(): void
+    {
+        $this->registrarDecision(ModelComisionMoraHistoricaDecision::DECISION_INCORPORAR);
+        $this->cargarSaldosAnteriores();
+
+        $resultado = app(ConsolidadorProyeccionMora::class)->consolidar(
+            $this->proyeccionOficial(),
+            $this->moraConExclusiones(),
+            '2026-12',
+            2
+        );
+
+        $this->assertSame(1, $resultado['resumen']['asesores']);
+        $this->assertSame([2], collect($resultado['por_asesor'])->pluck('asesor_id')->all());
+        $this->assertEquals(100.0, $resultado['resumen']['comision_base_oficial']);
+        $this->assertEquals(67.0, $resultado['resumen']['comision_final']);
+    }
+
     public function test_blocks_missing_historical_decision_and_incomplete_inputs(): void
     {
         $moraProcesada = $this->moraConExclusiones();

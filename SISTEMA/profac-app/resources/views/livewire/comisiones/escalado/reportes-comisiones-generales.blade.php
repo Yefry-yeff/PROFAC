@@ -111,6 +111,63 @@
     display: inline-flex; align-items: center; gap: 7px;
 }
 .btn-limpiar:hover { background: #e2e8f0; }
+.proy-filter-panel {
+    padding: 18px 22px;
+    border-color: #ddd6fe;
+}
+.proy-filter-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 15px;
+}
+.proy-filter-heading .fp-title { margin-bottom: 0; }
+.proy-filter-hint {
+    color: #64748b;
+    font-size: 11px;
+}
+.proy-filter-grid {
+    display: grid;
+    grid-template-columns:
+        minmax(150px, .8fr)
+        minmax(150px, .8fr)
+        minmax(230px, 1.25fr)
+        minmax(230px, 1.25fr)
+        auto;
+    gap: 16px;
+    align-items: end;
+}
+.proy-filter-field { min-width: 0; }
+.proy-filter-field .fp-input,
+.proy-filter-field .select2-container { width: 100% !important; }
+.proy-filter-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+}
+.proy-filter-actions .btn-generar,
+.proy-filter-actions .btn-limpiar {
+    height: 40px;
+    justify-content: center;
+}
+.proy-filter-actions .btn-generar {
+    min-width: 150px;
+    box-shadow: 0 5px 12px rgba(91,33,182,.18);
+}
+.proy-filter-actions .btn-limpiar { min-width: 96px; }
+@media (max-width: 1199.98px) {
+    .proy-filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .proy-filter-actions { grid-column: 1 / -1; justify-content: flex-end; }
+}
+@media (max-width: 767.98px) {
+    .proy-filter-panel { padding: 16px; }
+    .proy-filter-heading { align-items: flex-start; flex-direction: column; gap: 5px; }
+    .proy-filter-grid { grid-template-columns: 1fr; gap: 12px; }
+    .proy-filter-actions { grid-column: auto; }
+    .proy-filter-actions .btn-generar { flex: 1; min-width: 0; }
+}
 .rrhh-tabs-wrapper {
     background: #fff;
     border: 1.5px solid #e2e8f0;
@@ -570,7 +627,7 @@ table.dataTable tbody td { font-size: 13px; vertical-align: middle; }
                         <div class="kpi-icon"><i class="fa fa-file-invoice-dollar"></i></div>
                         <div class="kpi-label">Retención Fuente</div>
                         <div class="kpi-value" id="ccTotalRetencion">L. 0.00</div>
-                        <div class="kpi-sub">Descuentos aplicados al cierre</div>
+                        <div class="kpi-sub">Penalizaciones por mora aplicadas al cierre</div>
                     </div>
                     <div class="kpi-card kpi-green">
                         <div class="kpi-icon"><i class="fa fa-money-bill-wave"></i></div>
@@ -606,40 +663,42 @@ table.dataTable tbody td { font-size: 13px; vertical-align: middle; }
         </div>
 
         <div class="tab-pane fade show active" id="tab-proyecciones" role="tabpanel">
-            <div class="filter-panel mb-4">
-                <div class="fp-title"><i class="fa fa-chart-line"></i> Filtros de Proyección</div>
-                <div class="row align-items-end">
-                    <div class="col-md-2 col-sm-6 mb-2" id="proyFiltrosRangoInicioWrap">
+            <div class="filter-panel proy-filter-panel mb-4">
+                <div class="proy-filter-heading">
+                    <div class="fp-title"><i class="fa fa-chart-line"></i> Filtros de Proyección</div>
+                    <span class="proy-filter-hint">
+                        <i class="fa fa-calendar-check mr-1"></i>Se propone el último mes completo
+                    </span>
+                </div>
+                <div class="proy-filter-grid">
+                    <div class="proy-filter-field" id="proyFiltrosRangoInicioWrap">
                         <label class="filter-label"><i class="fa fa-calendar-alt mr-1"></i>Fecha Inicio</label>
                         <input type="date" id="proyFechaInicio" class="fp-input">
                     </div>
 
-                    <div class="col-md-2 col-sm-6 mb-2" id="proyFiltrosRangoFinWrap">
+                    <div class="proy-filter-field" id="proyFiltrosRangoFinWrap">
                         <label class="filter-label"><i class="fa fa-calendar-check mr-1"></i>Fecha Fin</label>
                         <input type="date" id="proyFechaFin" class="fp-input">
                     </div>
 
-                    <div class="col-md-3 col-sm-6 mb-2">
+                    <div class="proy-filter-field">
                         <label class="filter-label"><i class="fa fa-user mr-1"></i>Usuario Activo</label>
                         <select id="proyUsuario" class="form-control" style="width:100%;"></select>
                     </div>
 
-                    <div class="col-md-3 col-sm-6 mb-2">
+                    <div class="proy-filter-field">
                         <label class="filter-label"><i class="fa fa-tag mr-1"></i>Rol Para Calcular</label>
                         <select id="proyRol" class="form-control" style="width:100%;"></select>
                     </div>
 
-                    <div class="col-md-2 col-sm-12 mb-2">
-                        <label class="filter-label">&nbsp;</label>
-                        <div style="display:flex;gap:8px;">
-                            <button class="btn-generar" id="btnProyGenerar"
-                                @disabled(!($permisosProyeccion['simular'] ?? false))>
-                                <i class="fa fa-search"></i> Generar Proyección
-                            </button>
-                            <button class="btn-limpiar" id="btnProyLimpiar">
-                                <i class="fa fa-times"></i> Limpiar
-                            </button>
-                        </div>
+                    <div class="proy-filter-actions">
+                        <button class="btn-generar" id="btnProyGenerar"
+                            @disabled(!($permisosProyeccion['simular'] ?? false))>
+                            <i class="fa fa-search"></i> Generar Proyección
+                        </button>
+                        <button class="btn-limpiar" id="btnProyLimpiar">
+                            <i class="fa fa-times"></i> Limpiar
+                        </button>
                     </div>
                 </div>
             </div>
@@ -876,14 +935,23 @@ table.dataTable tbody td { font-size: 13px; vertical-align: middle; }
                             <div class="col-md-3 col-sm-6 mb-2">
                                 <label class="filter-label">Fecha de corte de cartera</label>
                                 <input type="date" id="proyFechaCorteMora" class="fp-input" readonly>
+                                <small class="text-muted d-block mt-1">
+                                    Día hasta el que se revisan saldos, vencimientos y días de mora.
+                                </small>
                             </div>
                             <div class="col-md-3 col-sm-6 mb-2">
                                 <label class="filter-label">Corte histórico por emisión</label>
                                 <input type="date" id="proyCorteHistorico" class="fp-input" value="2026-12-01">
+                                <small class="text-muted d-block mt-1">
+                                    Emitidas antes de esta fecha son históricas; desde esta fecha son corrientes.
+                                </small>
                             </div>
                             <div class="col-md-2 col-sm-6 mb-2">
                                 <label class="filter-label">Porcentaje</label>
                                 <input type="number" id="proyPorcentajeMora" class="fp-input" value="1" min="0.01" max="100" step="0.01">
+                                <small class="text-muted d-block mt-1">
+                                    Tasa usada para calcular la penalización sobre el saldo vencido.
+                                </small>
                             </div>
                             <div class="col-md-4 col-sm-12 mb-2">
                                 <button type="button" class="btn-generar" id="btnProyRecalcularMora"
@@ -896,9 +964,16 @@ table.dataTable tbody td { font-size: 13px; vertical-align: middle; }
                     <div id="proyMoraStatus" class="alert alert-secondary">
                         Genere una proyección para calcular la mora global al cierre del período.
                     </div>
-                    <button type="button" id="btnProyDecisionHistorica" class="btn btn-outline-warning mb-3" style="display:none;">
-                        <i class="fa fa-history"></i> Registrar decisión histórica
-                    </button>
+                    <div id="proyDecisionHistoricaAccion" class="mb-3" style="display:none;">
+                        <button type="button" id="btnProyDecisionHistorica" class="btn btn-warning">
+                            <i class="fa fa-balance-scale"></i>
+                            <span id="proyDecisionHistoricaTexto">Decidir si aplicar la mora</span>
+                        </button>
+                        <small class="text-muted d-block mt-1">
+                            Define si la penalización histórica se aplica a la comisión de este corte.
+                            No elimina las facturas vencidas.
+                        </small>
+                    </div>
                     <div id="proyMoraKpis" class="row" style="display:none;">
                         <div class="col-md-3 mb-3">
                             <div style="border:1px solid #e2e8f0;border-radius:10px;padding:14px;height:100%;">
@@ -912,6 +987,51 @@ table.dataTable tbody td { font-size: 13px; vertical-align: middle; }
                         <div class="col-md-3 mb-3"><div style="border:1px solid #e2e8f0;border-radius:10px;padding:14px;"><span class="filter-label">Saldo vencido</span><br><strong id="proyMoraSaldo">L. 0.00</strong></div></div>
                         <div class="col-md-3 mb-3"><div style="border:1px solid #e2e8f0;border-radius:10px;padding:14px;"><span class="filter-label">Penalización potencial</span><br><strong id="proyMoraPotencial">L. 0.00</strong></div></div>
                         <div class="col-md-3 mb-3"><div style="border:1px solid #e2e8f0;border-radius:10px;padding:14px;"><span class="filter-label">Después de exclusiones</span><br><strong id="proyMoraAutorizada">L. 0.00</strong></div></div>
+                    </div>
+                    <div id="proyDeudaAsesorWrap" style="display:none;margin-bottom:18px;">
+                        <div class="alert alert-info py-2">
+                            <strong>Cuenta del asesor:</strong> esta deuda es distinta del saldo vencido de los clientes.
+                            Resume penalizaciones ya cerradas y pendientes de aplicar.
+                        </div>
+                        <div class="row">
+                            <div class="col-md-4 mb-3">
+                                <div style="border:1px solid #fcd34d;border-radius:10px;padding:14px;height:100%;">
+                                    <span class="filter-label">Deuda acumulada actual</span><br>
+                                    <strong id="proyDeudaAcumulada">L. 0.00</strong>
+                                </div>
+                            </div>
+                            <div class="col-md-4 mb-3">
+                                <div style="border:1px solid #fca5a5;border-radius:10px;padding:14px;height:100%;">
+                                    <span class="filter-label">Penalización considerada este corte</span><br>
+                                    <strong id="proyDeudaNueva">L. 0.00</strong>
+                                </div>
+                            </div>
+                            <div class="col-md-4 mb-3">
+                                <div style="border:1px solid #c4b5fd;border-radius:10px;padding:14px;height:100%;">
+                                    <span class="filter-label">Deuda proyectada antes de comisión</span><br>
+                                    <strong id="proyDeudaProyectada">L. 0.00</strong>
+                                </div>
+                            </div>
+                        </div>
+                        <div id="proyHistorialDeudaEmpty" class="text-muted small" style="display:none;">
+                            Todavía no existen movimientos cerrados de deuda para este asesor.
+                        </div>
+                        <div id="proyHistorialDeudaTable" style="display:none;overflow-x:auto;">
+                            <h6 style="font-weight:800;">Evolución mensual de la deuda</h6>
+                            <table class="table table-sm table-hover">
+                                <thead>
+                                    <tr>
+                                        <th>Período</th>
+                                        <th class="text-right">Saldo inicial</th>
+                                        <th class="text-right">Penalización generada</th>
+                                        <th class="text-right">Aplicada a comisión</th>
+                                        <th class="text-right">Ajustes netos</th>
+                                        <th class="text-right">Saldo final</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="proyHistorialDeudaBody"></tbody>
+                            </table>
+                        </div>
                     </div>
                     <div id="proyMoraTableWrap" style="display:none;overflow-x:auto;">
                         <table id="dtProyMora" class="table table-hover table-sm w-100">
@@ -957,17 +1077,13 @@ table.dataTable tbody td { font-size: 13px; vertical-align: middle; }
 
                 <div class="tab-pane fade" id="proy-sub-cierre" role="tabpanel">
                     <div class="alert alert-warning">
-                        <strong>Flujo oficial:</strong> una comisión presentada reserva el rango y puede reabrirse antes del pago. Después de marcarla pagada, las correcciones se registran como ajustes posteriores.
+                        <strong>Flujo oficial de dos estados:</strong> la comisión preliminar congela toda la evidencia y reserva las participaciones del asesor. El cierre la convierte en comisión cerrada.
                     </div>
                     <div class="row">
                         <div class="col-lg-7 mb-3">
                             <div style="border:1px solid #e2e8f0;border-radius:10px;padding:16px;">
                                 <h6 style="font-weight:800;">Lista de preparación</h6>
                                 <div id="proyCierreChecklist"></div>
-                                <hr>
-                                <h6 style="font-weight:800;">Liberación gradual del primer cierre</h6>
-                                <div id="proyLiberacionChecklist"></div>
-                                <div id="proyLiberacionAccion" class="mt-3"></div>
                             </div>
                         </div>
                         <div class="col-lg-5 mb-3">
@@ -979,23 +1095,14 @@ table.dataTable tbody td { font-size: 13px; vertical-align: middle; }
                                 <div class="d-flex justify-content-between"><span>Comisión a pagar</span><strong id="proyCierreComisionFinal">Pendiente</strong></div>
                                 <div class="d-flex justify-content-between"><span>Saldo a trasladar</span><strong id="proyCierrePendiente">Pendiente</strong></div>
                                 <button type="button" id="btnProyGuardarBorrador" class="btn btn-primary btn-block mt-3" disabled>
-                                    <i class="fa fa-save"></i> Guardar borrador oficial
+                                    <i class="fa fa-save"></i> Guardar comisión preliminar
                                 </button>
                                 <button type="button" id="btnProyVerificarCambios" class="btn btn-outline-primary btn-block mt-2" disabled>
                                     <i class="fa fa-sync-alt"></i> Verificar cambios posteriores
                                 </button>
                                 <div id="proyVerificacionEstado" class="alert alert-secondary mt-3 mb-0" style="display:none;"></div>
-                                <button type="button" id="btnProyEnviarRevision" class="btn btn-outline-info btn-block mt-2" disabled>
-                                    <i class="fa fa-search"></i> Enviar a revisión
-                                </button>
-                                <button type="button" id="btnProyAutorizar" class="btn btn-success btn-block mt-2" disabled>
-                                    <i class="fa fa-check-double"></i> Autorizar y dejar lista para cierre
-                                </button>
-                                <button type="button" id="btnProyDevolverBorrador" class="btn btn-outline-warning btn-block mt-2" disabled>
-                                    <i class="fa fa-undo"></i> Devolver a borrador
-                                </button>
                                 <button type="button" id="btnProyPrepararCierre" class="btn btn-danger btn-block mt-3" disabled>
-                                    <i class="fa fa-paper-plane"></i> Presentar comisión oficialmente
+                                    <i class="fa fa-lock"></i> Cerrar comisión
                                 </button>
                                 <div id="proyCierreEstado" class="alert alert-success mt-3 mb-0" style="display:none;"></div>
                                 <button type="button" id="btnProyMarcarPagada" class="btn btn-success btn-block mt-2" style="display:none;">
@@ -1032,7 +1139,7 @@ table.dataTable tbody td { font-size: 13px; vertical-align: middle; }
                             </div>
                             <div class="col-lg-6 mb-3">
                                 <div style="border:1px solid #fde68a;border-radius:10px;padding:16px;height:100%;">
-                                    <h6 style="font-weight:800;color:#92400e;">Asesores inactivos o por revisar</h6>
+                                    <h6 style="font-weight:800;color:#92400e;">Estado del asesor proyectado</h6>
                                     <div id="proyRevisionInactivos" class="small text-muted"></div>
                                 </div>
                             </div>

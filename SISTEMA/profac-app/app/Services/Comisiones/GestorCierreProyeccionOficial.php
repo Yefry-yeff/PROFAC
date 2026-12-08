@@ -3,7 +3,6 @@
 namespace App\Services\Comisiones;
 
 use App\Models\Comisiones\ModelComisionPeriodo;
-use App\Models\Comisiones\ModelComisionPeriodoLog;
 use App\Models\Comisiones\ModelComisionProyeccionCierre;
 use App\Models\Comisiones\ModelComisionProyeccionCierreDetalle;
 use App\Models\Comisiones\ModelComisionProyeccionEstadoLog;
@@ -39,14 +38,14 @@ class GestorCierreProyeccionOficial
             if ($cierreExistente) {
                 return $cierreExistente->load('detalles');
             }
-            if ($proyeccion->estado !== ModelComisionProyeccionPeriodo::ESTADO_LISTA_CIERRE) {
+            if (
+                $proyeccion->estado !== ModelComisionProyeccionPeriodo::ESTADO_PRELIMINAR
+                || !$proyeccion->es_version_activa
+            ) {
                 throw new RuntimeException(
-                    'Solo una versión lista para cierre puede cerrar el período.'
+                    'Solo la comisión preliminar activa puede cerrarse.'
                 );
             }
-            app(GestorLiberacionGradualComision::class)
-                ->exigirPrimerCierreControlado($proyeccion->periodo->toDateString());
-
             $snapshot = $proyeccion->snapshotCompleto()->lockForUpdate()->first();
             if (!$snapshot) {
                 throw new RuntimeException('La versión no contiene un snapshot completo.');
@@ -74,18 +73,6 @@ class GestorCierreProyeccionOficial
             }
 
             $periodo = $proyeccion->periodo->toDateString();
-            $otroCierre = ModelComisionProyeccionCierre::query()
-                ->whereDate('periodo', $periodo)
-                ->whereIn('estado', [
-                    ModelComisionProyeccionCierre::ESTADO_PRESENTADA,
-                    ModelComisionProyeccionCierre::ESTADO_PAGADA,
-                ])
-                ->lockForUpdate()
-                ->first();
-            if ($otroCierre) {
-                throw new RuntimeException('El período ya fue cerrado por otra versión oficial.');
-            }
-
             DB::table('comision_periodo')->insertOrIgnore([
                 'periodo' => $periodo,
                 'estado' => ModelComisionPeriodo::ESTADO_ABIERTO,
@@ -96,11 +83,6 @@ class GestorCierreProyeccionOficial
                 ->whereDate('periodo', $periodo)
                 ->lockForUpdate()
                 ->firstOrFail();
-            if ($periodoConciliado->esConciliado()) {
-                throw new RuntimeException(
-                    'El período ya fue conciliado fuera de la Proyección Oficial.'
-                );
-            }
 
             $asesores = $proyeccion->asesoresResumen()
                 ->orderBy('asesor_id')
@@ -109,9 +91,38 @@ class GestorCierreProyeccionOficial
             if ($asesores->isEmpty()) {
                 throw new RuntimeException('La versión no contiene asesores para cerrar.');
             }
+            $asesorIdSeleccionado = (int) data_get(
+                $proyeccion->filtros,
+                'usuario_id',
+                0
+            );
+            if (
+                $asesorIdSeleccionado > 0
+                && (
+                    $asesores->count() !== 1
+                    || (int) $asesores->first()->asesor_id !== $asesorIdSeleccionado
+                )
+            ) {
+                throw new RuntimeException(
+                    'La versión individual contiene información de otros asesores. '
+                    . 'Genere un nuevo borrador antes de presentarla oficialmente.'
+                );
+            }
+            $reservas = DB::table('comision_proyeccion_reserva')
+                ->where('comision_proyeccion_periodo_id', $proyeccion->id)
+                ->where('activa', true)
+                ->lockForUpdate()
+                ->count();
+            if ($reservas === 0) {
+                throw new RuntimeException(
+                    'La comisión preliminar no contiene reservas activas. '
+                    . 'Genere una nueva versión antes de cerrarla.'
+                );
+            }
 
             $cierre = ModelComisionProyeccionCierre::create([
-                'estado' => ModelComisionProyeccionCierre::ESTADO_PRESENTADA,
+                'estado' => ModelComisionProyeccionCierre::ESTADO_CERRADA,
+                'activo' => true,
                 'comision_proyeccion_periodo_id' => $proyeccion->id,
                 'comision_periodo_id' => $periodoConciliado->id,
                 'periodo' => $periodo,
@@ -142,7 +153,7 @@ class GestorCierreProyeccionOficial
                 $referenciaId = (string) $proyeccion->id;
                 $prefijoClave = "cierre-proyeccion-{$proyeccion->id}-asesor-{$asesor->asesor_id}";
                 $movimientoPenalizacion = null;
-                $movimientoDescuento = null;
+                $movimientoPenalizacionAplicada = null;
 
                 if ((float) $asesor->penalizacion_nueva_autorizada > 0) {
                     $movimientoPenalizacion = $cuenta->registrarPenalizacion(
@@ -158,15 +169,16 @@ class GestorCierreProyeccionOficial
                 }
 
                 if ((float) $asesor->descuento_aplicado > 0) {
-                    $movimientoDescuento = $cuenta->registrarDescuentoAplicado(
+                    $movimientoPenalizacionAplicada = $cuenta
+                        ->registrarPenalizacionMoraAplicada(
                         $asesor->asesor_id,
                         $proyeccion->periodo->format('Y-m'),
                         (float) $asesor->descuento_aplicado,
                         'proyeccion_oficial',
                         $referenciaId,
                         $usuarioId,
-                        'Descuento aplicado contra la comisión oficial del período.',
-                        $prefijoClave . '-descuento'
+                        'Penalización por mora aplicada contra la comisión oficial del período.',
+                        $prefijoClave . '-penalizacion-mora-aplicada'
                     );
                 }
 
@@ -194,60 +206,8 @@ class GestorCierreProyeccionOficial
                     'deuda_siguiente' => $asesor->deuda_siguiente,
                     'credito_siguiente' => $asesor->credito_siguiente,
                     'movimiento_penalizacion_id' => $movimientoPenalizacion?->id,
-                    'movimiento_descuento_id' => $movimientoDescuento?->id,
+                    'movimiento_descuento_id' => $movimientoPenalizacionAplicada?->id,
                 ]);
-            }
-
-            $periodoConciliado->update([
-                'comision_proyeccion_periodo_id' => $proyeccion->id,
-                'estado' => ModelComisionPeriodo::ESTADO_CONCILIADO,
-                'total_comision' => round((float) $snapshot->comision_final, 2),
-                'total_comision_final' => $snapshot->comision_final,
-                'total_comision_escala' => $proyeccion->comision_escala_neta,
-                'total_comision_politica_anterior' => $proyeccion
-                    ->comision_politica_anterior,
-                'total_comision_global' => $snapshot->comision_final,
-                'cantidad_empleados' => $asesores->count(),
-                'cantidad_facturas' => $proyeccion->cantidad_facturas,
-                'observacion_conciliacion' => trim($observacion),
-                'usuario_concilio' => $usuarioId,
-                'fecha_conciliacion' => now(),
-            ]);
-
-            ModelComisionPeriodoLog::create([
-                'periodo' => $periodo,
-                'comision_periodo_id' => $periodoConciliado->id,
-                'accion' => ModelComisionPeriodoLog::ACCION_CONCILIACION,
-                'estado_anterior' => ModelComisionPeriodo::ESTADO_ABIERTO,
-                'estado_nuevo' => ModelComisionPeriodo::ESTADO_CONCILIADO,
-                'snapshot_total_comision' => round((float) $snapshot->comision_final, 2),
-                'snapshot_cantidad_empleados' => $asesores->count(),
-                'snapshot_cantidad_facturas' => $proyeccion->cantidad_facturas,
-                'snapshot_detalle_empleados' => $asesores->map(fn ($asesor) => [
-                    'user_id' => $asesor->asesor_id,
-                    'nombre' => $asesor->asesor_nombre,
-                    'comision_base_oficial' => (float) $asesor->comision_base_oficial,
-                    'descuento_aplicado' => (float) $asesor->descuento_aplicado,
-                    'comision_final' => (float) $asesor->comision_final,
-                    'deuda_siguiente' => (float) $asesor->deuda_siguiente,
-                    'credito_siguiente' => (float) $asesor->credito_siguiente,
-                ])->values()->all(),
-                'snapshot_detalle_facturas' => [],
-                'observacion' => trim($observacion),
-                'usuario_id' => $usuarioId,
-                'usuario_nombre' => $usuarioNombre,
-            ]);
-
-            if (DB::getSchemaBuilder()->hasTable('comision_politica_anterior_factura')) {
-                DB::table('comision_politica_anterior_factura')
-                    ->whereDate('periodo', $periodo)
-                    ->update([
-                        'estado' => 1,
-                        'comision_periodo_id' => $periodoConciliado->id,
-                        'usuario_concilio_id' => $usuarioId,
-                        'fecha_conciliacion' => now(),
-                        'updated_at' => now(),
-                    ]);
             }
 
             $proyeccion->update([
@@ -257,7 +217,7 @@ class GestorCierreProyeccionOficial
             ]);
             ModelComisionProyeccionEstadoLog::create([
                 'comision_proyeccion_periodo_id' => $proyeccion->id,
-                'estado_anterior' => ModelComisionProyeccionPeriodo::ESTADO_LISTA_CIERRE,
+                'estado_anterior' => ModelComisionProyeccionPeriodo::ESTADO_PRELIMINAR,
                 'estado_nuevo' => ModelComisionProyeccionPeriodo::ESTADO_CERRADA,
                 'usuario_id' => $usuarioId,
                 'usuario_nombre' => $usuarioNombre,

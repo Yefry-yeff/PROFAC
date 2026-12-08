@@ -3,8 +3,6 @@
 namespace App\Services\Comisiones;
 
 use App\Models\Comisiones\ModelComisionAsesorDeudaMovimiento;
-use App\Models\Comisiones\ModelComisionPeriodo;
-use App\Models\Comisiones\ModelComisionPeriodoLog;
 use App\Models\Comisiones\ModelComisionProyeccionAjuste;
 use App\Models\Comisiones\ModelComisionProyeccionCierre;
 use App\Models\Comisiones\ModelComisionProyeccionEstadoLog;
@@ -25,18 +23,17 @@ class GestorCicloPresentacionComisionOficial
 
         return DB::transaction(function () use ($proyeccionId, $usuarioId, $observacion) {
             $cierre = $this->cierreBloqueado($proyeccionId);
-            if ($cierre->estado === ModelComisionProyeccionCierre::ESTADO_SOLICITUD_REAPERTURA) {
+            if ($cierre->fecha_solicitud_reapertura !== null) {
                 return $cierre->load(['detalles', 'ajustes']);
             }
-            if ($cierre->estado !== ModelComisionProyeccionCierre::ESTADO_PRESENTADA) {
+            if (!$cierre->activo || $cierre->fecha_pago !== null) {
                 throw new RuntimeException(
-                    'Solo una comisión presentada puede solicitar reapertura.'
+                    'Solo una comisión cerrada y no pagada puede solicitar reapertura.'
                 );
             }
 
             $usuarioNombre = $this->usuarioNombre($usuarioId);
             $cierre->update([
-                'estado' => ModelComisionProyeccionCierre::ESTADO_SOLICITUD_REAPERTURA,
                 'usuario_solicito_reapertura' => $usuarioId,
                 'usuario_solicito_reapertura_nombre' => $usuarioNombre,
                 'observacion_solicitud_reapertura' => trim($observacion),
@@ -56,18 +53,17 @@ class GestorCicloPresentacionComisionOficial
 
         return DB::transaction(function () use ($proyeccionId, $usuarioId, $observacion) {
             $cierre = $this->cierreBloqueado($proyeccionId);
-            if ($cierre->estado === ModelComisionProyeccionCierre::ESTADO_PAGADA) {
+            if ($cierre->fecha_pago !== null) {
                 return $cierre->load(['detalles', 'ajustes']);
             }
-            if ($cierre->estado !== ModelComisionProyeccionCierre::ESTADO_PRESENTADA) {
+            if (!$cierre->activo) {
                 throw new RuntimeException(
-                    'Solo una comisión presentada puede marcarse como pagada.'
+                    'Solo una comisión cerrada activa puede marcarse como pagada.'
                 );
             }
 
             $usuarioNombre = $this->usuarioNombre($usuarioId);
             $cierre->update([
-                'estado' => ModelComisionProyeccionCierre::ESTADO_PAGADA,
                 'usuario_pago' => $usuarioId,
                 'usuario_pago_nombre' => $usuarioNombre,
                 'observacion_pago' => trim($observacion),
@@ -87,15 +83,15 @@ class GestorCicloPresentacionComisionOficial
 
         return DB::transaction(function () use ($proyeccionId, $usuarioId, $observacion) {
             $cierre = $this->cierreBloqueado($proyeccionId);
-            if ($cierre->estado === ModelComisionProyeccionCierre::ESTADO_REABIERTA) {
+            if (!$cierre->activo && $cierre->fecha_reapertura !== null) {
                 return $cierre->load(['detalles', 'ajustes']);
             }
-            if ($cierre->estado === ModelComisionProyeccionCierre::ESTADO_PAGADA) {
+            if ($cierre->fecha_pago !== null) {
                 throw new RuntimeException(
                     'Una comisión pagada no puede reabrirse; registre un ajuste posterior.'
                 );
             }
-            if ($cierre->estado !== ModelComisionProyeccionCierre::ESTADO_SOLICITUD_REAPERTURA) {
+            if ($cierre->fecha_solicitud_reapertura === null) {
                 throw new RuntimeException(
                     'La reapertura debe solicitarse antes de ser autorizada.'
                 );
@@ -104,9 +100,6 @@ class GestorCicloPresentacionComisionOficial
             $proyeccion = ModelComisionProyeccionPeriodo::query()
                 ->lockForUpdate()
                 ->findOrFail($proyeccionId);
-            $periodo = ModelComisionPeriodo::query()
-                ->lockForUpdate()
-                ->findOrFail($cierre->comision_periodo_id);
             $detalles = $cierre->detalles()->orderBy('id')->lockForUpdate()->get();
             $cuenta = app(CuentaCorrienteAsesor::class);
             $motivo = 'Reapertura de la presentación oficial: ' . trim($observacion);
@@ -129,69 +122,20 @@ class GestorCicloPresentacionComisionOficial
             }
 
             $usuarioNombre = $this->usuarioNombre($usuarioId);
-            ModelComisionPeriodoLog::create([
-                'periodo' => $cierre->periodo->toDateString(),
-                'comision_periodo_id' => $periodo->id,
-                'accion' => ModelComisionPeriodoLog::ACCION_REAPERTURA,
-                'estado_anterior' => ModelComisionPeriodo::ESTADO_CONCILIADO,
-                'estado_nuevo' => ModelComisionPeriodo::ESTADO_ABIERTO,
-                'snapshot_total_comision' => $cierre->comision_final,
-                'snapshot_cantidad_empleados' => $cierre->cantidad_asesores,
-                'snapshot_cantidad_facturas' => $cierre->cantidad_facturas,
-                'snapshot_detalle_empleados' => $detalles->map(fn ($detalle) => [
-                    'user_id' => $detalle->asesor_id,
-                    'nombre' => $detalle->asesor_nombre,
-                    'comision_final' => (float) $detalle->comision_final,
-                    'movimiento_penalizacion_id' => $detalle->movimiento_penalizacion_id,
-                    'movimiento_descuento_id' => $detalle->movimiento_descuento_id,
-                ])->all(),
-                'snapshot_detalle_facturas' => [],
-                'observacion' => trim($observacion),
-                'usuario_id' => $usuarioId,
-                'usuario_nombre' => $usuarioNombre,
-            ]);
-
-            $periodo->update([
-                'comision_proyeccion_periodo_id' => null,
-                'estado' => ModelComisionPeriodo::ESTADO_ABIERTO,
-                'total_comision' => 0,
-                'total_comision_final' => 0,
-                'total_comision_escala' => 0,
-                'total_comision_politica_anterior' => 0,
-                'total_comision_global' => 0,
-                'cantidad_empleados' => 0,
-                'cantidad_facturas' => 0,
-                'observacion_conciliacion' => null,
-                'usuario_concilio' => null,
-                'fecha_conciliacion' => null,
-            ]);
-
-            if (DB::getSchemaBuilder()->hasTable('comision_politica_anterior_factura')) {
-                DB::table('comision_politica_anterior_factura')
-                    ->where('comision_periodo_id', $periodo->id)
-                    ->update([
-                        'estado' => 0,
-                        'comision_periodo_id' => null,
-                        'usuario_concilio_id' => null,
-                        'fecha_conciliacion' => null,
-                        'updated_at' => now(),
-                    ]);
-            }
-
             $cierre->update([
-                'estado' => ModelComisionProyeccionCierre::ESTADO_REABIERTA,
+                'activo' => false,
                 'usuario_reabrio' => $usuarioId,
                 'usuario_reabrio_nombre' => $usuarioNombre,
                 'observacion_reapertura' => trim($observacion),
                 'fecha_reapertura' => now(),
             ]);
             $proyeccion->update([
-                'estado' => ModelComisionProyeccionPeriodo::ESTADO_REABIERTA,
+                'estado' => ModelComisionProyeccionPeriodo::ESTADO_PRELIMINAR,
             ]);
             ModelComisionProyeccionEstadoLog::create([
                 'comision_proyeccion_periodo_id' => $proyeccion->id,
                 'estado_anterior' => ModelComisionProyeccionPeriodo::ESTADO_CERRADA,
-                'estado_nuevo' => ModelComisionProyeccionPeriodo::ESTADO_REABIERTA,
+                'estado_nuevo' => ModelComisionProyeccionPeriodo::ESTADO_PRELIMINAR,
                 'usuario_id' => $usuarioId,
                 'usuario_nombre' => $usuarioNombre,
                 'observacion' => trim($observacion),
@@ -235,7 +179,7 @@ class GestorCicloPresentacionComisionOficial
             $claveIdempotencia
         ) {
             $cierre = $this->cierreBloqueado($proyeccionId);
-            if ($cierre->estado !== ModelComisionProyeccionCierre::ESTADO_PAGADA) {
+            if (!$cierre->activo || $cierre->fecha_pago === null) {
                 throw new RuntimeException(
                     'Los ajustes posteriores solo aplican a una comisión pagada.'
                 );

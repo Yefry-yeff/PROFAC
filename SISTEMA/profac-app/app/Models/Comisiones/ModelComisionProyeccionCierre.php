@@ -8,10 +8,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ModelComisionProyeccionCierre extends Model
 {
-    public const ESTADO_PRESENTADA = 'presentada';
-    public const ESTADO_PAGADA = 'pagada';
-    public const ESTADO_SOLICITUD_REAPERTURA = 'solicitud_reapertura';
-    public const ESTADO_REABIERTA = 'reabierta';
+    public const ESTADO_CERRADA = 'cerrada';
 
     protected $table = 'comision_proyeccion_cierre';
 
@@ -19,6 +16,7 @@ class ModelComisionProyeccionCierre extends Model
 
     protected $casts = [
         'periodo' => 'date',
+        'activo' => 'boolean',
         'cantidad_asesores' => 'integer',
         'cantidad_facturas' => 'integer',
         'comision_base_oficial' => 'decimal:4',

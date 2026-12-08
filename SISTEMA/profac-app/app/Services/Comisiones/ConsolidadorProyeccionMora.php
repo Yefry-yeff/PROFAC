@@ -15,7 +15,8 @@ class ConsolidadorProyeccionMora
     public function consolidar(
         array $proyeccionOficial,
         array $moraConExclusiones,
-        string $periodo
+        string $periodo,
+        ?int $asesorIdSeleccionado = null
     ): array {
         $this->validarEntradas($proyeccionOficial, $moraConExclusiones, $periodo);
 
@@ -43,11 +44,13 @@ class ConsolidadorProyeccionMora
         $moraPorAsesor = collect($moraConExclusiones['detalle'])
             ->groupBy(fn (array $fila) => (int) $fila['asesor_id']);
         $saldosCuenta = app(CuentaCorrienteAsesor::class)->saldosActuales();
-        $asesorIds = collect([
-            ...$oficialPorUsuario->keys()->all(),
-            ...$moraPorAsesor->keys()->all(),
-            ...array_keys($saldosCuenta),
-        ])->map(fn ($id) => (int) $id)->unique()->values();
+        $asesorIds = $asesorIdSeleccionado !== null
+            ? collect([$asesorIdSeleccionado])
+            : collect([
+                ...$oficialPorUsuario->keys()->all(),
+                ...$moraPorAsesor->keys()->all(),
+                ...array_keys($saldosCuenta),
+            ])->map(fn ($id) => (int) $id)->unique()->values();
         $usuarios = DB::table('users')
             ->whereIn('id', $asesorIds->filter(fn (int $id) => $id > 0))
             ->get(['id', 'name', 'estado_id'])

@@ -41,6 +41,9 @@ class ProyeccionOficialVersionadaTest extends TestCase
             'migrations/2026_12_08_000001_create_comision_proyeccion_oficial_tables.php'
         );
         $migration->up();
+        (require database_path(
+            'migrations/2026_12_08_000012_simplify_commission_preliminary_flow.php'
+        ))->up();
 
         DB::table('users')->insert([
             ['id' => 1, 'name' => 'Administrador'],
@@ -89,7 +92,7 @@ class ProyeccionOficialVersionadaTest extends TestCase
 
         $this->assertSame(1, $primera->version);
         $this->assertSame(2, $segunda->version);
-        $this->assertSame(ModelComisionProyeccionPeriodo::ESTADO_BORRADOR, $primera->estado);
+        $this->assertSame(ModelComisionProyeccionPeriodo::ESTADO_PRELIMINAR, $primera->estado);
         $this->assertSame($primera->hash_snapshot, $segunda->hash_snapshot);
         $this->assertSame(1, $primera->cantidad_usuarios);
         $this->assertSame(2, $primera->cantidad_facturas);
@@ -122,10 +125,10 @@ class ProyeccionOficialVersionadaTest extends TestCase
         );
         $this->assertCount(1, $primera->estadosLog);
         $this->assertNull($primera->estadosLog->first()->estado_anterior);
-        $this->assertSame('borrador', $primera->estadosLog->first()->estado_nuevo);
+        $this->assertSame('preliminar', $primera->estadosLog->first()->estado_nuevo);
     }
 
-    public function test_controls_review_transitions_and_records_every_state_change(): void
+    public function test_uses_only_preliminary_state_before_closure(): void
     {
         $gestor = app(GestorProyeccionOficial::class);
         $proyeccion = $gestor->crearBorrador(
@@ -138,18 +141,15 @@ class ProyeccionOficialVersionadaTest extends TestCase
             1
         );
 
-        $enRevision = $gestor->enviarRevision($proyeccion->id, 1, 'Enviar a revisión');
-        $lista = $gestor->marcarListaParaCierre($proyeccion->id, 1, 'Autorizada');
-
-        $this->assertSame(ModelComisionProyeccionPeriodo::ESTADO_EN_REVISION, $enRevision->estado);
-        $this->assertSame(ModelComisionProyeccionPeriodo::ESTADO_LISTA_CIERRE, $lista->estado);
-        $this->assertSame(1, $lista->usuario_autorizador);
-        $this->assertNotNull($lista->fecha_autorizacion);
-        $this->assertCount(3, $lista->estadosLog);
-
-        $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('No se permite cambiar');
-        $gestor->devolverABorrador($proyeccion->id, 1, 'Intento inválido');
+        $this->assertSame(
+            ModelComisionProyeccionPeriodo::ESTADO_PRELIMINAR,
+            $proyeccion->estado
+        );
+        $this->assertTrue($proyeccion->es_version_activa);
+        $this->assertCount(1, $proyeccion->estadosLog);
+        $this->assertFalse(method_exists($gestor, 'enviarRevision'));
+        $this->assertFalse(method_exists($gestor, 'marcarListaParaCierre'));
+        $this->assertFalse(method_exists($gestor, 'devolverABorrador'));
     }
 
     private function filas(): array

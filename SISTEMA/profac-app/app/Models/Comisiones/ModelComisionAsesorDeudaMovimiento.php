@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class ModelComisionAsesorDeudaMovimiento extends Model
 {
     public const TIPO_PENALIZACION = 'penalizacion';
-    public const TIPO_DESCUENTO = 'descuento_aplicado';
+    public const TIPO_PENALIZACION_MORA_APLICADA = 'penalizacion_mora_aplicada';
     public const TIPO_AJUSTE = 'ajuste';
     public const TIPO_REVERSION = 'reversion';
     public const TIPO_PAGO_ADMINISTRATIVO = 'pago_administrativo';

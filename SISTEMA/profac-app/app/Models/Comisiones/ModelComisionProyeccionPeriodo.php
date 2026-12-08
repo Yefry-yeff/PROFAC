@@ -8,20 +8,19 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ModelComisionProyeccionPeriodo extends Model
 {
-    public const ESTADO_BORRADOR = 'borrador';
-    public const ESTADO_EN_REVISION = 'en_revision';
-    public const ESTADO_LISTA_CIERRE = 'lista_cierre';
+    public const ESTADO_PRELIMINAR = 'preliminar';
     public const ESTADO_CERRADA = 'cerrada';
-    public const ESTADO_REABIERTA = 'reabierta';
-    public const ESTADO_ANULADA = 'anulada';
 
     protected $table = 'comision_proyeccion_periodo';
 
     protected $fillable = [
         'periodo',
+        'asesor_id',
         'fecha_inicio',
         'fecha_fin',
         'version',
+        'es_version_activa',
+        'version_anterior_id',
         'estado',
         'contrato_version',
         'filtros',
@@ -45,9 +44,12 @@ class ModelComisionProyeccionPeriodo extends Model
 
     protected $casts = [
         'periodo' => 'date',
+        'asesor_id' => 'integer',
         'fecha_inicio' => 'date',
         'fecha_fin' => 'date',
         'version' => 'integer',
+        'es_version_activa' => 'boolean',
+        'version_anterior_id' => 'integer',
         'contrato_version' => 'integer',
         'filtros' => 'array',
         'resumen_oficial' => 'array',
