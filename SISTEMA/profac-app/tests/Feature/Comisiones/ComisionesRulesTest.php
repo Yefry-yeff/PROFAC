@@ -408,6 +408,10 @@ class ComisionesRulesTest extends TestCase
 
     public function test_projection_response_adds_official_contract_without_replacing_existing_fields(): void
     {
+        $usuario = \Mockery::mock();
+        $usuario->shouldReceive('tienePermiso')->once()->andReturnTrue();
+        Auth::shouldReceive('user')->once()->andReturn($usuario);
+
         $request = Request::create('/comision/reporte/proyecciones', 'GET', [
             'fechaInicio' => '2026-12-01',
             'fechaFin' => '2026-12-31',

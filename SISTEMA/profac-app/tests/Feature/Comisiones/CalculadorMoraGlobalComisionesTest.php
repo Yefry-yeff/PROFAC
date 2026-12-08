@@ -197,6 +197,46 @@ class CalculadorMoraGlobalComisionesTest extends TestCase
         $this->assertEquals(0.02, $resultado['resumen']['penalizacion_total']);
     }
 
+    public function test_filters_the_entire_mora_contract_by_selected_advisor(): void
+    {
+        $this->factura(1, [
+            'vendedor' => 1,
+            'cliente_id' => 10,
+            'fecha_vencimiento' => '2026-12-01',
+        ], 100);
+        $this->factura(2, [
+            'vendedor' => 2,
+            'cliente_id' => 20,
+            'nombre_cliente' => 'Cliente B',
+            'fecha_vencimiento' => '2026-11-01',
+        ], 200);
+        $this->factura(3, [
+            'vendedor' => 1,
+            'fecha_vencimiento' => null,
+        ], 50);
+
+        $resultado = app(CalculadorMoraGlobalComisiones::class)->calcular(
+            '2026-12-31',
+            1,
+            '2026-12-01',
+            2
+        );
+
+        $this->assertSame(2, $resultado['parametros']['asesor_id']);
+        $this->assertSame(1, $resultado['resumen']['facturas_vencidas']);
+        $this->assertSame(1, $resultado['resumen']['clientes']);
+        $this->assertSame(1, $resultado['resumen']['asesores']);
+        $this->assertEquals(200.0, $resultado['resumen']['saldo_mora_total']);
+        $this->assertEquals(2.0, $resultado['resumen']['penalizacion_total']);
+        $this->assertSame([2], array_column($resultado['por_asesor'], 'asesor_id'));
+        $this->assertSame([2], array_column($resultado['por_cliente'], 'asesor_id'));
+        $this->assertSame([2], array_column($resultado['detalle'], 'asesor_id'));
+        $this->assertSame(
+            ['facturas' => 0, 'saldo' => 0.0],
+            $resultado['incidencias']['sin_fecha_vencimiento']
+        );
+    }
+
     public function test_rejects_invalid_dates_and_percentages(): void
     {
         $servicio = app(CalculadorMoraGlobalComisiones::class);
@@ -211,6 +251,41 @@ class CalculadorMoraGlobalComisionesTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('porcentaje');
         $servicio->calcular('2026-12-31', 0, '2026-12-01');
+    }
+
+    public function test_tracks_the_same_overdue_invoice_until_its_balance_is_paid(): void
+    {
+        $this->factura(20, [
+            'fecha_emision' => '2026-12-01',
+            'fecha_vencimiento' => '2026-12-15',
+        ], 100);
+        $servicio = app(CalculadorMoraGlobalComisiones::class);
+
+        $diciembre = $servicio->calcular('2026-12-31', 1, '2026-12-01');
+        $detalleDiciembre = collect($diciembre['detalle'])->firstWhere('factura_id', 20);
+        $this->assertNotNull($detalleDiciembre);
+        $this->assertEquals(100.0, $detalleDiciembre['saldo']);
+        $this->assertEquals(1.0, $detalleDiciembre['penalizacion']);
+
+        DB::table('aplicacion_pagos')->where('factura_id', 20)->update(['saldo' => 40]);
+        $enero = $servicio->calcular('2027-01-31', 1, '2026-12-01');
+        $detalleEnero = collect($enero['detalle'])->firstWhere('factura_id', 20);
+        $this->assertNotNull($detalleEnero);
+        $this->assertEquals(40.0, $detalleEnero['saldo']);
+        $this->assertEquals(0.4, $detalleEnero['penalizacion']);
+        $this->assertSame(
+            1,
+            collect($enero['detalle'])->where('factura_id', 20)->count()
+        );
+
+        DB::table('aplicacion_pagos')->where('factura_id', 20)->update([
+            'saldo' => 0,
+            'estado_cerrado' => 2,
+        ]);
+        $febrero = $servicio->calcular('2027-02-28', 1, '2026-12-01');
+        $this->assertNull(
+            collect($febrero['detalle'])->firstWhere('factura_id', 20)
+        );
     }
 
     private function factura(int $id, array $valores = [], ?float $saldo = 100): void

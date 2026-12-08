@@ -12,6 +12,7 @@ use Maatwebsite\Excel\Facades\Excel;
 use App\Models\Comisiones\ModelComisionPeriodo;
 use App\Models\Comisiones\ModelComisionPeriodoLog;
 use App\Models\Comisiones\ModelDiasGraciaComision;
+use App\Models\SubMenu;
 use App\Exports\Comisiones\ConciliacionResumenMasivoExport;
 
 class Conciliacion extends Component
@@ -1435,6 +1436,11 @@ class Conciliacion extends Component
 
     public function listarAuditoriaLogs(Request $request)
     {
+        abort_unless(
+            Auth::user()?->tienePermiso(SubMenu::OPCION_COMISIONES_VER_AUDITORIA),
+            403,
+            'No tiene permiso para consultar la auditoría de comisiones.'
+        );
         $anio = (int) $request->input('anio', 0);
 
         $query = DB::table('comision_periodo_log')

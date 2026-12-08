@@ -14,7 +14,8 @@ class CalculadorMoraGlobalComisiones
     public function calcular(
         string $fechaCorte,
         float $porcentaje,
-        string $fechaCorteHistorico
+        string $fechaCorteHistorico,
+        ?int $asesorId = null
     ): array {
         $corte = $this->fecha($fechaCorte, 'fecha de corte');
         $corteHistorico = $this->fecha($fechaCorteHistorico, 'fecha de corte histórico');
@@ -32,6 +33,11 @@ class CalculadorMoraGlobalComisiones
                 'asesor_mora.rol_id as asesor_rol_id'
             )
             ->get();
+        if ($asesorId !== null) {
+            $pendientes = $pendientes
+                ->where('asesor_id', $asesorId)
+                ->values();
+        }
 
         $sinVencimiento = $pendientes->filter(
             fn ($fila) => $this->fechaFactura($fila->fecha_vencimiento) === null
@@ -67,6 +73,7 @@ class CalculadorMoraGlobalComisiones
                 'fecha_corte' => $corte->toDateString(),
                 'porcentaje' => round($porcentaje, 4),
                 'fecha_corte_historico' => $corteHistorico->toDateString(),
+                'asesor_id' => $asesorId,
             ],
             'resumen' => [
                 'facturas_vencidas' => $vencidas->count(),

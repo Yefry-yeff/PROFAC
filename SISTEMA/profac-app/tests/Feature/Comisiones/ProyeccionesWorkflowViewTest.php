@@ -68,14 +68,14 @@ class ProyeccionesWorkflowViewTest extends TestCase
             $javascript
         );
         $this->assertStringContainsString(
-            'esta pantalla no crea cierres, deuda ni descuentos',
+            'una comisión presentada reserva el rango',
             strtolower(file_get_contents(resource_path(
                 'views/livewire/comisiones/escalado/reportes-comisiones-generales.blade.php'
             )))
         );
     }
 
-    public function test_fase_once_expone_el_borrador_pero_mantiene_el_cierre_real_bloqueado(): void
+    public function test_fase_once_expone_el_borrador_y_el_control_de_cierre(): void
     {
         $rutas = collect(app('router')->getRoutes()->getRoutes());
         $this->assertTrue(
@@ -94,7 +94,6 @@ class ProyeccionesWorkflowViewTest extends TestCase
 
         $this->assertStringContainsString('id="btnProyGuardarBorrador"', $blade);
         $this->assertStringContainsString('id="btnProyPrepararCierre"', $blade);
-        $this->assertStringContainsString('Cierre real no habilitado', $blade);
         $this->assertStringContainsString(
             "url:'/comision/reporte/proyecciones/borrador'",
             $javascript
@@ -123,6 +122,293 @@ class ProyeccionesWorkflowViewTest extends TestCase
         $this->assertStringContainsString('id="proyVerificacionEstado"', $blade);
         $this->assertStringContainsString(
             "url:'/comision/reporte/proyecciones/'+proyeccion.id+'/verificar-cambios'",
+            $javascript
+        );
+    }
+
+    public function test_fase_trece_expone_revision_autorizacion_y_auditoria_sin_cierre_real(): void
+    {
+        $rutas = collect(app('router')->getRoutes()->getRoutes());
+        foreach ([
+            'enviar-revision',
+            'autorizar',
+            'devolver-borrador',
+        ] as $accion) {
+            $this->assertTrue($rutas->contains(
+                fn ($route) => $route->uri()
+                        === "comision/reporte/proyecciones/{proyeccionId}/{$accion}"
+                    && in_array('POST', $route->methods(), true)
+            ));
+        }
+
+        $blade = file_get_contents(resource_path(
+            'views/livewire/comisiones/escalado/reportes-comisiones-generales.blade.php'
+        ));
+        $javascript = file_get_contents(public_path(
+            'js/js_proyecto/comisiones/Escalado/reportesComisionesGenerales.js'
+        ));
+
+        foreach ([
+            'btnProyEnviarRevision',
+            'btnProyAutorizar',
+            'btnProyDevolverBorrador',
+            'proyRevisionSnapshot',
+            'proyRevisionDiferencias',
+            'proyRevisionInactivos',
+            'proyRevisionExclusiones',
+            'proyRevisionHistorial',
+        ] as $id) {
+            $this->assertStringContainsString('id="' . $id . '"', $blade);
+        }
+
+        $this->assertStringContainsString("'enviar-revision'", $javascript);
+        $this->assertStringContainsString("'autorizar'", $javascript);
+        $this->assertStringContainsString("'devolver-borrador'", $javascript);
+    }
+
+    public function test_fase_catorce_expone_el_cierre_oficial_transaccional(): void
+    {
+        $rutas = collect(app('router')->getRoutes()->getRoutes());
+        $this->assertTrue($rutas->contains(
+            fn ($route) => $route->uri()
+                    === 'comision/reporte/proyecciones/{proyeccionId}/cerrar'
+                && in_array('POST', $route->methods(), true)
+        ));
+
+        $blade = file_get_contents(resource_path(
+            'views/livewire/comisiones/escalado/reportes-comisiones-generales.blade.php'
+        ));
+        $javascript = file_get_contents(public_path(
+            'js/js_proyecto/comisiones/Escalado/reportesComisionesGenerales.js'
+        ));
+
+        $this->assertStringContainsString('Presentar comisión oficialmente', $blade);
+        $this->assertStringContainsString('id="proyCierreEstado"', $blade);
+        $this->assertStringContainsString("+'/cerrar'", $javascript);
+        $this->assertStringContainsString('Esta acción no corresponde a una simulación', $javascript);
+    }
+
+    public function test_fase_quince_agrega_un_anexo_separado_sin_reemplazar_la_nomina(): void
+    {
+        $rutas = collect(app('router')->getRoutes()->getRoutes());
+        $this->assertTrue($rutas->contains(
+            fn ($route) => $route->uri()
+                    === 'comision/reporte/proyecciones/{proyeccionId}/anexo-mora'
+                && in_array('GET', $route->methods(), true)
+        ));
+
+        $blade = file_get_contents(resource_path(
+            'views/livewire/comisiones/escalado/reportes-comisiones-generales.blade.php'
+        ));
+        $javascript = file_get_contents(public_path(
+            'js/js_proyecto/comisiones/Escalado/reportesComisionesGenerales.js'
+        ));
+
+        $this->assertStringContainsString('Descargar Nómina Proyectada', $blade);
+        $this->assertStringContainsString('id="btnProyDescargarAnexoMora"', $blade);
+        $this->assertStringContainsString('Descargar anexo de aplicación de mora', $blade);
+        $this->assertStringContainsString("+'/anexo-mora'", $javascript);
+    }
+
+    public function test_fase_dieciseis_expone_presentacion_pago_reapertura_y_ajustes(): void
+    {
+        $rutas = collect(app('router')->getRoutes()->getRoutes());
+        foreach (['marcar-pagada', 'reabrir', 'ajustes'] as $accion) {
+            $this->assertTrue($rutas->contains(
+                fn ($route) => $route->uri()
+                        === "comision/reporte/proyecciones/{proyeccionId}/{$accion}"
+                    && in_array('POST', $route->methods(), true)
+            ));
+        }
+
+        $blade = file_get_contents(resource_path(
+            'views/livewire/comisiones/escalado/reportes-comisiones-generales.blade.php'
+        ));
+        $javascript = file_get_contents(public_path(
+            'js/js_proyecto/comisiones/Escalado/reportesComisionesGenerales.js'
+        ));
+
+        foreach ([
+            'btnProyMarcarPagada',
+            'btnProySolicitarReapertura',
+            'btnProyAutorizarReapertura',
+            'btnProyRegistrarAjuste',
+        ] as $id) {
+            $this->assertStringContainsString('id="' . $id . '"', $blade);
+        }
+        $this->assertStringContainsString("'marcar-pagada'", $javascript);
+        $this->assertStringContainsString("'reabrir'", $javascript);
+        $this->assertStringContainsString("+'/ajustes'", $javascript);
+    }
+
+    public function test_fase_diecisiete_separa_permisos_y_reapertura_en_dos_pasos(): void
+    {
+        $rutas = collect(app('router')->getRoutes()->getRoutes());
+        $this->assertTrue($rutas->contains(
+            fn ($route) => $route->uri()
+                    === 'comision/reporte/proyecciones/{proyeccionId}/solicitar-reapertura'
+                && in_array('POST', $route->methods(), true)
+        ));
+
+        $submenu = file_get_contents(app_path('Models/SubMenu.php'));
+        foreach ([
+            'OPCION_COMISIONES_VER_PROYECCIONES',
+            'OPCION_COMISIONES_SIMULAR_PROYECCION',
+            'OPCION_COMISIONES_CREAR_BORRADOR',
+            'OPCION_COMISIONES_EXCLUSIONES_PERIODO',
+            'OPCION_COMISIONES_EXCLUSIONES_GLOBALES',
+            'OPCION_COMISIONES_DECIDIR_MORA_HISTORICA',
+            'OPCION_COMISIONES_REVISAR_PROYECCION',
+            'OPCION_COMISIONES_AUTORIZAR_PROYECCION',
+            'OPCION_COMISIONES_CERRAR_PROYECCION',
+            'OPCION_COMISIONES_PAGAR_PROYECCION',
+            'OPCION_COMISIONES_SOLICITAR_REAPERTURA',
+            'OPCION_COMISIONES_REABRIR_PROYECCION',
+            'OPCION_COMISIONES_AJUSTAR_PROYECCION',
+            'OPCION_COMISIONES_VER_AUDITORIA',
+        ] as $permiso) {
+            $this->assertStringContainsString($permiso, $submenu);
+        }
+
+        $controlador = file_get_contents(app_path(
+            'Livewire/Comisiones/Escalado/ReportesComisionesGenerales.php'
+        ));
+        foreach ([
+            "'ver'",
+            "'simular'",
+            "'crear_borrador'",
+            "'exclusiones_periodo'",
+            "'exclusiones_globales'",
+            "'decidir_historica'",
+            "'revisar'",
+            "'autorizar'",
+            "'cerrar'",
+            "'pagar'",
+            "'solicitar_reapertura'",
+            "'reabrir'",
+            "'ajustar'",
+            "'auditoria'",
+        ] as $capacidad) {
+            $this->assertStringContainsString($capacidad, $controlador);
+        }
+
+        $javascript = file_get_contents(public_path(
+            'js/js_proyecto/comisiones/Escalado/reportesComisionesGenerales.js'
+        ));
+        $this->assertStringContainsString("'solicitar-reapertura'", $javascript);
+        $this->assertStringContainsString('permisos.crear_borrador', $javascript);
+        $this->assertStringContainsString('permisos.solicitar_reapertura', $javascript);
+
+        $conciliacion = file_get_contents(app_path(
+            'Livewire/Comisiones/Escalado/Conciliacion.php'
+        ));
+        $this->assertStringContainsString(
+            'OPCION_COMISIONES_VER_AUDITORIA',
+            $conciliacion
+        );
+    }
+
+    public function test_fase_diecinueve_controla_la_liberacion_del_primer_cierre(): void
+    {
+        $rutas = collect(app('router')->getRoutes()->getRoutes());
+        foreach (['decision-historica', 'liberacion-hito'] as $accion) {
+            $this->assertTrue($rutas->contains(
+                fn ($route) => $route->uri()
+                        === "comision/reporte/proyecciones/{$accion}"
+                    && in_array('POST', $route->methods(), true)
+            ));
+        }
+
+        $blade = file_get_contents(resource_path(
+            'views/livewire/comisiones/escalado/reportes-comisiones-generales.blade.php'
+        ));
+        $javascript = file_get_contents(public_path(
+            'js/js_proyecto/comisiones/Escalado/reportesComisionesGenerales.js'
+        ));
+        $cierre = file_get_contents(app_path(
+            'Services/Comisiones/GestorCierreProyeccionOficial.php'
+        ));
+
+        $this->assertStringContainsString('id="btnProyDecisionHistorica"', $blade);
+        $this->assertStringContainsString('id="proyLiberacionChecklist"', $blade);
+        $this->assertStringContainsString('/decision-historica', $javascript);
+        $this->assertStringContainsString('/liberacion-hito', $javascript);
+        $this->assertStringContainsString('exigirPrimerCierreControlado', $cierre);
+    }
+
+    public function test_mora_permite_descargar_el_detalle_fiscal_de_facturas_vencidas(): void
+    {
+        $rutas = collect(app('router')->getRoutes()->getRoutes());
+        $this->assertTrue($rutas->contains(
+            fn ($route) => $route->uri()
+                    === 'comision/reporte/proyecciones/mora/exportar-facturas'
+                && in_array('POST', $route->methods(), true)
+        ));
+
+        $blade = file_get_contents(resource_path(
+            'views/livewire/comisiones/escalado/reportes-comisiones-generales.blade.php'
+        ));
+        $javascript = file_get_contents(public_path(
+            'js/js_proyecto/comisiones/Escalado/reportesComisionesGenerales.js'
+        ));
+
+        $this->assertStringContainsString('id="btnProyDescargarFacturasMora"', $blade);
+        $this->assertStringContainsString(
+            '/comision/reporte/proyecciones/mora/exportar-facturas',
+            $javascript
+        );
+    }
+
+    public function test_generacion_muestra_progreso_real_y_paraleliza_calculos_independientes(): void
+    {
+        $javascript = file_get_contents(public_path(
+            'js/js_proyecto/comisiones/Escalado/reportesComisionesGenerales.js'
+        ));
+
+        foreach ([
+            'Consultando facturas cerradas y saldos',
+            'Aplicando escala, categoría de precio y roles',
+            'Aplicando reglas de Política Anterior',
+            'Calculando mora, exclusiones y deuda previa',
+            'Consolidando totales y resultado preliminar',
+        ] as $etapa) {
+            $this->assertStringContainsString($etapa, $javascript);
+        }
+        $this->assertStringContainsString(
+            'Los cálculos independientes se ejecutarán en paralelo',
+            $javascript
+        );
+        $this->assertStringContainsString(
+            "var politica = autoCalcularPoliticaAnterior();",
+            $javascript
+        );
+        $this->assertStringContainsString(
+            "var mora = cargarMoraProyeccion({silencioso:true});",
+            $javascript
+        );
+    }
+
+    public function test_filtros_inician_con_el_ultimo_mes_calendario_completo(): void
+    {
+        $javascript = file_get_contents(public_path(
+            'js/js_proyecto/comisiones/Escalado/reportesComisionesGenerales.js'
+        ));
+
+        $this->assertStringContainsString('function ultimoMesCompleto', $javascript);
+        $this->assertStringContainsString(
+            'new Date(referencia.getFullYear(), referencia.getMonth() - 1, 1)',
+            $javascript
+        );
+        $this->assertStringContainsString(
+            'new Date(referencia.getFullYear(), referencia.getMonth(), 0)',
+            $javascript
+        );
+        $this->assertStringContainsString(
+            "\$('#proyFechaInicio').val(fmtDate(mesCompleto.inicio))",
+            $javascript
+        );
+        $this->assertStringContainsString(
+            "\$('#proyFechaFin').val(fmtDate(mesCompleto.fin))",
             $javascript
         );
     }

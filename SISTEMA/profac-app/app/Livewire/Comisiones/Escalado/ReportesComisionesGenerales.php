@@ -16,6 +16,8 @@ use App\Exports\Comisiones\ProyeccionNominaSheet;
 use App\Exports\Comisiones\ProyeccionEspecial15NominaSheet;
 use App\Exports\Comisiones\PoliticaAnteriorDetalleSheet;
 use App\Exports\Comisiones\FacturasProyectadasExport;
+use App\Exports\Comisiones\FacturasMoraExport;
+use App\Exports\Comisiones\AnexoMoraCierreExport;
 use App\Livewire\Reportes\ComisionPoliticaAnterior;
 use App\Models\Comisiones\ModelComisionPeriodo;
 use App\Services\Comisiones\GeneradorFacturasComision;
@@ -24,11 +26,19 @@ use App\Services\Comisiones\CalculadorMoraGlobalComisiones;
 use App\Services\Comisiones\CuentaCorrienteAsesor;
 use App\Services\Comisiones\DetectorCambiosProyeccionOficial;
 use App\Services\Comisiones\GestorBorradorComisionCompleto;
+use App\Services\Comisiones\GestorCicloPresentacionComisionOficial;
+use App\Services\Comisiones\GestorCierreProyeccionOficial;
 use App\Services\Comisiones\GestorExclusionesMora;
+use App\Services\Comisiones\GestorDecisionMoraHistorica;
+use App\Services\Comisiones\GestorLiberacionGradualComision;
+use App\Services\Comisiones\GestorProyeccionOficial;
 use App\Services\Comisiones\ProcesadorComisiones;
 use App\Models\Comisiones\ModelComisionMoraExclusion;
 use App\Models\Comisiones\ModelComisionMoraHistoricaDecision;
+use App\Models\Comisiones\ModelComisionLiberacionHito;
 use App\Models\Comisiones\ModelComisionProyeccionPeriodo;
+use App\Models\Comisiones\ModelComisionProyeccionCierre;
+use App\Models\SubMenu;
 use App\Support\Comisiones\CategoriaComisionPorPrecio;
 use App\Support\Comisiones\PrecioComisionProyeccion;
 use App\Support\Comisiones\ProyeccionOficial;
@@ -386,7 +396,11 @@ class ReportesComisionesGenerales extends Component
 
     public function render()
     {
-        return view('livewire.comisiones.escalado.reportes-comisiones-generales');
+        $this->exigirPermisoProyeccion(SubMenu::OPCION_COMISIONES_VER_PROYECCIONES);
+
+        return view('livewire.comisiones.escalado.reportes-comisiones-generales', [
+            'permisosProyeccion' => $this->permisosFlujoProyeccion(),
+        ]);
     }
 
     /**
@@ -1433,6 +1447,7 @@ class ReportesComisionesGenerales extends Component
 
     public function reporteProyecciones(Request $request)
     {
+        $this->exigirPermisoProyeccion(SubMenu::OPCION_COMISIONES_SIMULAR_PROYECCION);
         [$fi, $ff] = $this->resolveDateRange($request);
         $usuarioId = (int) $request->input('usuario_id', 0);
         $rolIdFiltro = (int) $request->input('rol_id', 0);
@@ -2317,6 +2332,7 @@ class ReportesComisionesGenerales extends Component
 
     public function reporteMoraProyecciones(Request $request)
     {
+        $this->exigirPermisoProyeccion(SubMenu::OPCION_COMISIONES_SIMULAR_PROYECCION);
         $datos = $request->validate([
             'fecha_corte' => ['required', 'date_format:Y-m-d'],
             'porcentaje' => ['required', 'numeric', 'gt:0', 'max:100'],
@@ -2324,10 +2340,12 @@ class ReportesComisionesGenerales extends Component
             'usuario_id' => ['nullable', 'integer', 'min:1'],
         ]);
         $periodo = substr($datos['fecha_corte'], 0, 7);
+        $usuarioId = (int) ($datos['usuario_id'] ?? 0);
         $mora = app(CalculadorMoraGlobalComisiones::class)->calcular(
             $datos['fecha_corte'],
             (float) $datos['porcentaje'],
-            $datos['fecha_corte_historico']
+            $datos['fecha_corte_historico'],
+            $usuarioId > 0 ? $usuarioId : null
         );
         $mora = app(GestorExclusionesMora::class)->aplicar($mora, $periodo);
         $decision = ModelComisionMoraHistoricaDecision::query()
@@ -2347,7 +2365,13 @@ class ReportesComisionesGenerales extends Component
             ->get();
         $proyeccion = ModelComisionProyeccionPeriodo::query()
             ->whereDate('periodo', $periodo . '-01')
-            ->with(['snapshotCompleto', 'ultimaVerificacion'])
+            ->with([
+                'snapshotCompleto',
+                'ultimaVerificacion',
+                'asesoresResumen',
+                'moraDetalles',
+                'estadosLog',
+            ])
             ->orderByDesc('version')
             ->first();
         $detalle = collect($mora['detalle']);
@@ -2370,7 +2394,6 @@ class ReportesComisionesGenerales extends Component
                 2
             )
             : null;
-        $usuarioId = (int) ($datos['usuario_id'] ?? 0);
         $moraUsuario = $usuarioId > 0
             ? $detalle->where('asesor_id', $usuarioId)
             : collect();
@@ -2424,26 +2447,211 @@ class ReportesComisionesGenerales extends Component
                     : null,
             ],
             'exclusiones' => $exclusiones,
-            'proyeccion_oficial' => $proyeccion ? [
-                'id' => $proyeccion->id,
-                'version' => $proyeccion->version,
-                'estado' => $proyeccion->estado,
-                'hash_snapshot' => $proyeccion->hash_snapshot,
-                'comision_base_oficial' => (float) $proyeccion->comision_base_oficial,
-                'snapshot_completo' => $proyeccion->snapshotCompleto !== null,
-                'verificacion' => $proyeccion->ultimaVerificacion ? [
-                    'vigente' => $proyeccion->ultimaVerificacion->vigente,
-                    'componentes_cambiados' => $proyeccion
-                        ->ultimaVerificacion
-                        ->componentes_cambiados,
-                    'usuario_nombre' => $proyeccion->ultimaVerificacion->usuario_nombre,
-                    'created_at' => $proyeccion
-                        ->ultimaVerificacion
-                        ->created_at
-                        ?->toDateTimeString(),
-                ] : null,
-                'created_at' => $proyeccion->created_at?->toDateTimeString(),
-            ] : null,
+            'liberacion_gradual' => app(GestorLiberacionGradualComision::class)
+                ->estado($datos['fecha_corte']),
+            'permisos_flujo' => $this->permisosFlujoProyeccion(),
+            'proyeccion_oficial' => $proyeccion
+                ? $this->serializarProyeccionRevision($proyeccion)
+                : null,
+        ]);
+    }
+
+    public function exportarFacturasMoraProyecciones(Request $request)
+    {
+        $this->exigirPermisoProyeccion(SubMenu::OPCION_COMISIONES_SIMULAR_PROYECCION);
+        $datos = $request->validate([
+            'fecha_corte' => ['required', 'date_format:Y-m-d'],
+            'porcentaje' => ['required', 'numeric', 'gt:0', 'max:100'],
+            'fecha_corte_historico' => ['required', 'date_format:Y-m-d'],
+            'usuario_id' => ['nullable', 'integer', 'min:1', 'exists:users,id'],
+        ]);
+        $usuarioId = (int) ($datos['usuario_id'] ?? 0);
+        $periodo = substr($datos['fecha_corte'], 0, 7);
+        $mora = app(CalculadorMoraGlobalComisiones::class)->calcular(
+            $datos['fecha_corte'],
+            (float) $datos['porcentaje'],
+            $datos['fecha_corte_historico'],
+            $usuarioId > 0 ? $usuarioId : null
+        );
+        $mora = app(GestorExclusionesMora::class)->aplicar($mora, $periodo);
+        $detalle = collect($mora['detalle'] ?? [])->keyBy('factura_id');
+        $facturaIds = $detalle->keys()
+            ->map(fn ($id) => (int) $id)
+            ->filter(fn ($id) => $id > 0)
+            ->values()
+            ->all();
+
+        if (!$facturaIds) {
+            abort(422, 'No hay facturas vencidas para los filtros seleccionados.');
+        }
+
+        $productos = DB::table('venta_has_producto')
+            ->whereIn('factura_id', $facturaIds)
+            ->groupBy('factura_id')
+            ->selectRaw(
+                'factura_id,
+                SUM(COALESCE(NULLIF(cantidad_s, 0), cantidad, 0)) as cantidad_productos'
+            );
+        $notasCredito = DB::table('nota_credito')
+            ->whereIn('factura_id', $facturaIds)
+            ->where('estado_nota_id', 1)
+            ->orderBy('id')
+            ->get(['id', 'factura_id'])
+            ->groupBy('factura_id')
+            ->map(fn ($notas) => $notas->pluck('id')->implode(', '));
+        $facturas = DB::table('factura as f')
+            ->leftJoin('users as vendedor', 'vendedor.id', '=', 'f.vendedor')
+            ->leftJoinSub($productos, 'productos', 'productos.factura_id', '=', 'f.id')
+            ->whereIn('f.id', $facturaIds)
+            ->get([
+                'f.id',
+                'f.cai',
+                'f.numero_secuencia_cai',
+                'f.nombre_cliente',
+                'f.sub_total',
+                'f.sub_total_grabado',
+                'f.sub_total_excento',
+                'f.isv',
+                'f.total',
+                'f.fecha_emision',
+                'f.fecha_vencimiento',
+                'vendedor.name as vendedor_nombre',
+                'productos.cantidad_productos',
+            ])
+            ->map(function ($factura) use ($detalle, $notasCredito) {
+                $moraFactura = $detalle->get((int) $factura->id, []);
+                $subtotal = round((float) $factura->sub_total, 2);
+                $gravado = round((float) $factura->sub_total_grabado, 2);
+                $exento = round((float) $factura->sub_total_excento, 2);
+
+                return [
+                    'factura_id' => (int) $factura->id,
+                    'cai' => (string) ($factura->cai ?? ''),
+                    'correlativo' => $factura->numero_secuencia_cai !== null
+                        ? (string) $factura->numero_secuencia_cai
+                        : '',
+                    'cliente' => (string) ($factura->nombre_cliente ?? ''),
+                    'vendedor' => (string) (
+                        $factura->vendedor_nombre
+                        ?? ($moraFactura['asesor_nombre'] ?? '')
+                    ),
+                    'cantidad_productos' => round(
+                        (float) ($factura->cantidad_productos ?? 0),
+                        4
+                    ),
+                    'gravado' => $gravado,
+                    'exento' => $exento,
+                    'exonerado' => round(max($subtotal - $gravado - $exento, 0), 2),
+                    'subtotal' => $subtotal,
+                    'isv' => round((float) $factura->isv, 2),
+                    'total' => round((float) $factura->total, 2),
+                    'saldo' => round((float) ($moraFactura['saldo'] ?? 0), 2),
+                    'fecha_emision' => (string) $factura->fecha_emision,
+                    'fecha_vencimiento' => (string) $factura->fecha_vencimiento,
+                    'dias_mora' => (int) ($moraFactura['dias_mora'] ?? 0),
+                    'cartera' => (string) ($moraFactura['cartera'] ?? ''),
+                    'nota_credito_ids' => (string) (
+                        $notasCredito->get((int) $factura->id) ?? ''
+                    ),
+                ];
+            })
+            ->sortBy('factura_id')
+            ->values()
+            ->all();
+        $filtroUsuario = $usuarioId > 0
+            ? (string) DB::table('users')->where('id', $usuarioId)->value('name')
+            : 'Todos los asesores';
+
+        return Excel::download(
+            new FacturasMoraExport(
+                $facturas,
+                Carbon::parse($datos['fecha_corte'])->format('d/m/Y'),
+                $filtroUsuario,
+                Auth::user()->name ?? 'Sistema'
+            ),
+            'facturas_mora_' . $datos['fecha_corte'] . '_' . now()->format('His') . '.xlsx'
+        );
+    }
+
+    public function registrarDecisionHistoricaProyecciones(Request $request)
+    {
+        $this->exigirPermisoProyeccion(
+            SubMenu::OPCION_COMISIONES_DECIDIR_MORA_HISTORICA
+        );
+        $datos = $request->validate([
+            'fecha_corte' => ['required', 'date_format:Y-m-d'],
+            'porcentaje' => ['required', 'numeric', 'gt:0', 'max:100'],
+            'fecha_corte_historico' => [
+                'required',
+                'date_format:Y-m-d',
+                'before_or_equal:fecha_corte',
+            ],
+            'decision' => ['required', 'in:incorporar,no_incorporar'],
+            'motivo' => ['required', 'string', 'max:2000'],
+        ]);
+
+        $decision = app(GestorDecisionMoraHistorica::class)->registrar(
+            $datos['fecha_corte'],
+            (float) $datos['porcentaje'],
+            $datos['fecha_corte_historico'],
+            $datos['decision'],
+            (int) Auth::id(),
+            $datos['motivo']
+        );
+
+        return response()->json([
+            'message' => 'La decisión sobre la cartera histórica fue registrada.',
+            'decision' => [
+                'id' => $decision->id,
+                'version' => $decision->version,
+                'decision' => $decision->decision,
+                'cantidad_facturas' => $decision->cantidad_facturas,
+                'saldo_total' => (float) $decision->saldo_total,
+                'penalizacion_incorporada' => (float) $decision->penalizacion_incorporada,
+                'usuario_nombre' => $decision->usuario_nombre,
+                'motivo' => $decision->motivo,
+                'created_at' => $decision->created_at?->toDateTimeString(),
+            ],
+        ]);
+    }
+
+    public function registrarHitoLiberacionProyecciones(Request $request)
+    {
+        $datos = $request->validate([
+            'periodo' => ['required', 'date_format:Y-m-d'],
+            'hito' => [
+                'required',
+                'in:' . implode(',', ModelComisionLiberacionHito::SECUENCIA),
+            ],
+            'observacion' => ['required', 'string', 'max:2000'],
+            'metadata' => ['nullable', 'array'],
+        ]);
+        $permisos = [
+            ModelComisionLiberacionHito::HITO_SIMULACION
+                => SubMenu::OPCION_COMISIONES_SIMULAR_PROYECCION,
+            ModelComisionLiberacionHito::HITO_COMPARACION
+                => SubMenu::OPCION_COMISIONES_REVISAR_PROYECCION,
+            ModelComisionLiberacionHito::HITO_RESPALDO
+                => SubMenu::OPCION_COMISIONES_CERRAR_PROYECCION,
+            ModelComisionLiberacionHito::HITO_REVISION_RRHH
+                => SubMenu::OPCION_COMISIONES_REVISAR_PROYECCION,
+            ModelComisionLiberacionHito::HITO_REVISION_CONTABLE
+                => SubMenu::OPCION_COMISIONES_AUTORIZAR_PROYECCION,
+        ];
+        $this->exigirPermisoProyeccion($permisos[$datos['hito']]);
+
+        app(GestorLiberacionGradualComision::class)->registrar(
+            $datos['periodo'],
+            $datos['hito'],
+            (int) Auth::id(),
+            $datos['observacion'],
+            $datos['metadata'] ?? []
+        );
+
+        return response()->json([
+            'message' => 'El hito de liberación gradual fue confirmado.',
+            'liberacion_gradual' => app(GestorLiberacionGradualComision::class)
+                ->estado($datos['periodo']),
         ]);
     }
 
@@ -2464,6 +2672,7 @@ class ReportesComisionesGenerales extends Component
         if ($usuarioCreador <= 0) {
             abort(401, 'Debe iniciar sesión para guardar el borrador oficial.');
         }
+        $this->exigirPermisoProyeccion(SubMenu::OPCION_COMISIONES_CREAR_BORRADOR);
 
         $entrada = $this->construirEntradaBorrador($datos);
         $proyeccion = app(GestorBorradorComisionCompleto::class)->crear(
@@ -2481,23 +2690,7 @@ class ReportesComisionesGenerales extends Component
 
         return response()->json([
             'message' => 'Borrador oficial completo guardado correctamente.',
-            'proyeccion' => [
-                'id' => $proyeccion->id,
-                'periodo' => $proyeccion->periodo->format('Y-m'),
-                'version' => $proyeccion->version,
-                'estado' => $proyeccion->estado,
-                'hash_snapshot' => $proyeccion->hash_snapshot,
-                'comision_base_oficial' => (float) $proyeccion->comision_base_oficial,
-                'comision_final' => (float) $proyeccion->snapshotCompleto->comision_final,
-                'deuda_siguiente' => (float) $proyeccion->snapshotCompleto->deuda_siguiente,
-                'cantidad_facturas_mora' => $proyeccion
-                    ->snapshotCompleto
-                    ->cantidad_facturas_mora,
-                'cantidad_asesores' => $proyeccion->snapshotCompleto->cantidad_asesores,
-                'snapshot_completo' => true,
-                'verificacion' => null,
-                'created_at' => $proyeccion->created_at?->toDateTimeString(),
-            ],
+            'proyeccion' => $this->serializarProyeccionRevision($proyeccion),
         ]);
     }
 
@@ -2509,6 +2702,7 @@ class ReportesComisionesGenerales extends Component
         if ($usuarioId <= 0) {
             abort(401, 'Debe iniciar sesión para verificar la versión oficial.');
         }
+        $this->exigirPermisoProyeccion(SubMenu::OPCION_COMISIONES_REVISAR_PROYECCION);
 
         $proyeccion = ModelComisionProyeccionPeriodo::query()
             ->with('snapshotCompleto')
@@ -2517,6 +2711,248 @@ class ReportesComisionesGenerales extends Component
             abort(409, 'La versión seleccionada no contiene un snapshot completo.');
         }
 
+        $verificacion = $this->verificarProyeccionActual($proyeccion, $usuarioId);
+
+        return response()->json([
+            'message' => $verificacion->vigente
+                ? 'La versión oficial continúa vigente.'
+                : 'La versión oficial está desactualizada y debe regenerarse.',
+            'verificacion' => [
+                'vigente' => $verificacion->vigente,
+                'componentes_cambiados' => $verificacion->componentes_cambiados,
+                'usuario_nombre' => $verificacion->usuario_nombre,
+                'created_at' => $verificacion->created_at?->toDateTimeString(),
+            ],
+        ]);
+    }
+
+    public function enviarRevisionProyecciones(Request $request, int $proyeccionId)
+    {
+        $this->exigirPermisoProyeccion(SubMenu::OPCION_COMISIONES_REVISAR_PROYECCION);
+        $datos = $request->validate([
+            'observacion' => ['nullable', 'string', 'max:2000'],
+        ]);
+        $proyeccion = app(GestorProyeccionOficial::class)->enviarRevision(
+            $proyeccionId,
+            (int) Auth::id(),
+            $datos['observacion'] ?? null
+        );
+
+        return response()->json([
+            'message' => 'La versión fue enviada a revisión.',
+            'proyeccion' => $this->serializarProyeccionRevision($proyeccion),
+        ]);
+    }
+
+    public function devolverBorradorProyecciones(Request $request, int $proyeccionId)
+    {
+        $this->exigirPermisoProyeccion(SubMenu::OPCION_COMISIONES_REVISAR_PROYECCION);
+        $datos = $request->validate([
+            'observacion' => ['required', 'string', 'max:2000'],
+        ]);
+        $proyeccion = app(GestorProyeccionOficial::class)->devolverABorrador(
+            $proyeccionId,
+            (int) Auth::id(),
+            $datos['observacion']
+        );
+
+        return response()->json([
+            'message' => 'La versión fue devuelta a borrador.',
+            'proyeccion' => $this->serializarProyeccionRevision($proyeccion),
+        ]);
+    }
+
+    public function autorizarProyecciones(Request $request, int $proyeccionId)
+    {
+        $this->exigirPermisoProyeccion(SubMenu::OPCION_COMISIONES_AUTORIZAR_PROYECCION);
+        $datos = $request->validate([
+            'observacion' => ['required', 'string', 'max:2000'],
+        ]);
+        $usuarioId = (int) Auth::id();
+        $proyeccion = ModelComisionProyeccionPeriodo::query()
+            ->with('snapshotCompleto')
+            ->findOrFail($proyeccionId);
+
+        if (!$proyeccion->snapshotCompleto) {
+            abort(409, 'La versión seleccionada no contiene un snapshot completo.');
+        }
+
+        $verificacion = $this->verificarProyeccionActual($proyeccion, $usuarioId);
+        if (!$verificacion->vigente) {
+            abort(409, 'La versión cambió y no puede autorizarse. Genere un nuevo borrador.');
+        }
+
+        $proyeccion = app(GestorProyeccionOficial::class)->marcarListaParaCierre(
+            $proyeccion->id,
+            $usuarioId,
+            $datos['observacion']
+        );
+
+        return response()->json([
+            'message' => 'La versión quedó lista para cierre. El cierre real continúa deshabilitado.',
+            'proyeccion' => $this->serializarProyeccionRevision($proyeccion),
+        ]);
+    }
+
+    public function cerrarProyecciones(Request $request, int $proyeccionId)
+    {
+        $this->exigirPermisoProyeccion(SubMenu::OPCION_COMISIONES_CERRAR_PROYECCION);
+        $datos = $request->validate([
+            'observacion' => ['required', 'string', 'max:2000'],
+        ]);
+        $usuarioId = (int) Auth::id();
+        $proyeccion = ModelComisionProyeccionPeriodo::query()
+            ->with('snapshotCompleto')
+            ->findOrFail($proyeccionId);
+
+        if ($proyeccion->estado !== ModelComisionProyeccionPeriodo::ESTADO_LISTA_CIERRE) {
+            abort(409, 'La versión debe estar lista para cierre.');
+        }
+
+        $verificacion = $this->verificarProyeccionActual($proyeccion, $usuarioId);
+        if (!$verificacion->vigente) {
+            abort(409, 'La versión cambió y el cierre fue bloqueado.');
+        }
+
+        $cierre = app(GestorCierreProyeccionOficial::class)->cerrar(
+            $proyeccion->id,
+            $usuarioId,
+            $datos['observacion']
+        );
+        $proyeccion = $proyeccion->fresh();
+
+        return response()->json([
+            'message' => 'La comisión fue presentada y el período quedó reservado.',
+            'cierre' => [
+                'id' => $cierre->id,
+                'periodo' => $cierre->periodo->format('Y-m'),
+                'comision_final' => (float) $cierre->comision_final,
+                'cantidad_asesores' => $cierre->cantidad_asesores,
+                'fecha_cierre' => $cierre->fecha_cierre?->toDateTimeString(),
+            ],
+            'proyeccion' => $this->serializarProyeccionRevision($proyeccion),
+        ]);
+    }
+
+    public function marcarPagadaProyecciones(Request $request, int $proyeccionId)
+    {
+        $this->exigirPermisoProyeccion(SubMenu::OPCION_COMISIONES_PAGAR_PROYECCION);
+        $datos = $request->validate([
+            'observacion' => ['required', 'string', 'max:2000'],
+        ]);
+        app(GestorCicloPresentacionComisionOficial::class)->marcarPagada(
+            $proyeccionId,
+            (int) Auth::id(),
+            $datos['observacion']
+        );
+        $proyeccion = ModelComisionProyeccionPeriodo::findOrFail($proyeccionId);
+
+        return response()->json([
+            'message' => 'La comisión presentada fue marcada como pagada.',
+            'proyeccion' => $this->serializarProyeccionRevision($proyeccion),
+        ]);
+    }
+
+    public function reabrirProyecciones(Request $request, int $proyeccionId)
+    {
+        $this->exigirPermisoProyeccion(SubMenu::OPCION_COMISIONES_REABRIR_PROYECCION);
+        $datos = $request->validate([
+            'observacion' => ['required', 'string', 'max:2000'],
+        ]);
+        app(GestorCicloPresentacionComisionOficial::class)->reabrir(
+            $proyeccionId,
+            (int) Auth::id(),
+            $datos['observacion']
+        );
+        $proyeccion = ModelComisionProyeccionPeriodo::findOrFail($proyeccionId);
+
+        return response()->json([
+            'message' => 'La presentación fue reabierta. Ya puede generar una nueva versión.',
+            'proyeccion' => $this->serializarProyeccionRevision($proyeccion),
+        ]);
+    }
+
+    public function solicitarReaperturaProyecciones(Request $request, int $proyeccionId)
+    {
+        $this->exigirPermisoProyeccion(
+            SubMenu::OPCION_COMISIONES_SOLICITAR_REAPERTURA
+        );
+        $datos = $request->validate([
+            'observacion' => ['required', 'string', 'max:2000'],
+        ]);
+        app(GestorCicloPresentacionComisionOficial::class)->solicitarReapertura(
+            $proyeccionId,
+            (int) Auth::id(),
+            $datos['observacion']
+        );
+        $proyeccion = ModelComisionProyeccionPeriodo::findOrFail($proyeccionId);
+
+        return response()->json([
+            'message' => 'La solicitud de reapertura fue registrada para autorización.',
+            'proyeccion' => $this->serializarProyeccionRevision($proyeccion),
+        ]);
+    }
+
+    public function ajustarProyecciones(Request $request, int $proyeccionId)
+    {
+        $this->exigirPermisoProyeccion(SubMenu::OPCION_COMISIONES_AJUSTAR_PROYECCION);
+        $datos = $request->validate([
+            'asesor_id' => ['required', 'integer', 'min:1'],
+            'naturaleza' => ['required', 'in:cargo,abono'],
+            'monto' => ['required', 'numeric', 'gt:0'],
+            'motivo' => ['required', 'string', 'max:2000'],
+            'clave_idempotencia' => ['required', 'string', 'max:191'],
+        ]);
+        $ajuste = app(GestorCicloPresentacionComisionOficial::class)->registrarAjuste(
+            $proyeccionId,
+            (int) $datos['asesor_id'],
+            $datos['naturaleza'],
+            (float) $datos['monto'],
+            (int) Auth::id(),
+            $datos['motivo'],
+            $datos['clave_idempotencia']
+        );
+        $proyeccion = ModelComisionProyeccionPeriodo::findOrFail($proyeccionId);
+
+        return response()->json([
+            'message' => 'El ajuste fue registrado en el siguiente período abierto.',
+            'ajuste' => [
+                'id' => $ajuste->id,
+                'periodo_aplicacion' => $ajuste->periodo_aplicacion->format('Y-m'),
+                'naturaleza' => $ajuste->naturaleza,
+                'monto' => (float) $ajuste->monto,
+            ],
+            'proyeccion' => $this->serializarProyeccionRevision($proyeccion),
+        ]);
+    }
+
+    public function descargarAnexoMoraProyecciones(int $proyeccionId)
+    {
+        $this->exigirPermisoProyeccion(SubMenu::OPCION_COMISIONES_CERRAR_PROYECCION);
+        $cierre = ModelComisionProyeccionCierre::query()
+            ->where('comision_proyeccion_periodo_id', $proyeccionId)
+            ->with([
+                'detalles',
+                'proyeccion.snapshotCompleto',
+                'proyeccion.moraDetalles',
+            ])
+            ->firstOrFail();
+        $periodo = $cierre->periodo->format('Y_m');
+        $version = $cierre->proyeccion->version;
+
+        return Excel::download(
+            new AnexoMoraCierreExport(
+                $cierre,
+                Auth::user()->name ?? 'Sistema'
+            ),
+            "Anexo_Mora_{$periodo}_v{$version}.xlsx"
+        );
+    }
+
+    private function verificarProyeccionActual(
+        ModelComisionProyeccionPeriodo $proyeccion,
+        int $usuarioId
+    ) {
         $filtros = $proyeccion->filtros ?? [];
         $datos = [
             'fechaInicio' => $filtros['fechaInicio']
@@ -2551,23 +2987,184 @@ class ReportesComisionesGenerales extends Component
             $entrada['mora'],
             $entrada['estados_usuario']
         );
-        $verificacion = app(DetectorCambiosProyeccionOficial::class)->verificar(
+
+        return app(DetectorCambiosProyeccionOficial::class)->verificar(
             $proyeccion->id,
             $preparado,
             $usuarioId
         );
+    }
 
-        return response()->json([
-            'message' => $verificacion->vigente
-                ? 'La versión oficial continúa vigente.'
-                : 'La versión oficial está desactualizada y debe regenerarse.',
-            'verificacion' => [
+    private function serializarProyeccionRevision(
+        ModelComisionProyeccionPeriodo $proyeccion
+    ): array {
+        $proyeccion->loadMissing([
+            'snapshotCompleto',
+            'ultimaVerificacion',
+            'asesoresResumen',
+            'moraDetalles',
+            'estadosLog',
+            'cierre.detalles',
+            'cierre.ajustes',
+        ]);
+        $snapshot = $proyeccion->snapshotCompleto;
+        $verificacion = $proyeccion->ultimaVerificacion;
+
+        return [
+            'id' => $proyeccion->id,
+            'periodo' => $proyeccion->periodo->format('Y-m'),
+            'version' => $proyeccion->version,
+            'estado' => $proyeccion->estado,
+            'hash_snapshot' => $proyeccion->hash_snapshot,
+            'comision_base_oficial' => (float) $proyeccion->comision_base_oficial,
+            'snapshot_completo' => $snapshot !== null,
+            'verificacion' => $verificacion ? [
                 'vigente' => $verificacion->vigente,
                 'componentes_cambiados' => $verificacion->componentes_cambiados,
                 'usuario_nombre' => $verificacion->usuario_nombre,
                 'created_at' => $verificacion->created_at?->toDateTimeString(),
-            ],
-        ]);
+            ] : null,
+            'revision' => $snapshot ? [
+                'snapshot' => [
+                    'resumen_mora' => $snapshot->resumen_mora,
+                    'decision_historica' => $snapshot->decision_historica,
+                    'resumen_consolidado' => $snapshot->resumen_consolidado,
+                    'comision_final' => (float) $snapshot->comision_final,
+                    'deuda_siguiente' => (float) $snapshot->deuda_siguiente,
+                    'credito_siguiente' => (float) $snapshot->credito_siguiente,
+                ],
+                'diferencias' => $verificacion?->componentes_cambiados ?? [],
+                'asesores_inactivos' => $proyeccion->asesoresResumen
+                    ->where('estado_asesor', '!=', 'activo')
+                    ->values()
+                    ->map(fn ($asesor) => [
+                        'asesor_nombre' => $asesor->asesor_nombre,
+                        'estado_asesor' => $asesor->estado_asesor,
+                        'comision_final' => (float) $asesor->comision_final,
+                        'deuda_siguiente' => (float) $asesor->deuda_siguiente,
+                        'requiere_revision' => $asesor->requiere_revision,
+                    ])->all(),
+                'exclusiones' => $proyeccion->moraDetalles
+                    ->where('excluida', true)
+                    ->values()
+                    ->map(fn ($detalle) => [
+                        'factura' => $detalle->factura_referencia,
+                        'cliente' => $detalle->cliente_nombre,
+                        'asesor' => $detalle->asesor_nombre,
+                        'penalizacion_excluida' => (float) $detalle->penalizacion_excluida,
+                        'exclusion_ids' => $detalle->exclusion_ids,
+                    ])->all(),
+                'historial' => $proyeccion->estadosLog
+                    ->sortByDesc('id')
+                    ->values()
+                    ->map(fn ($log) => [
+                        'estado_anterior' => $log->estado_anterior,
+                        'estado_nuevo' => $log->estado_nuevo,
+                        'usuario_nombre' => $log->usuario_nombre,
+                        'observacion' => $log->observacion,
+                        'created_at' => $log->created_at?->toDateTimeString(),
+                    ])->all(),
+            ] : null,
+            'permisos' => $this->permisosFlujoProyeccion(),
+            'usuario_autorizador' => $proyeccion->usuario_autorizador,
+            'fecha_autorizacion' => $proyeccion->fecha_autorizacion?->toDateTimeString(),
+            'cierre' => $proyeccion->cierre ? [
+                'id' => $proyeccion->cierre->id,
+                'estado' => $proyeccion->cierre->estado,
+                'comision_final' => (float) $proyeccion->cierre->comision_final,
+                'cantidad_asesores' => $proyeccion->cierre->cantidad_asesores,
+                'usuario_nombre' => $proyeccion->cierre->usuario_nombre,
+                'observacion' => $proyeccion->cierre->observacion,
+                'fecha_cierre' => $proyeccion->cierre->fecha_cierre?->toDateTimeString(),
+                'usuario_pago_nombre' => $proyeccion->cierre->usuario_pago_nombre,
+                'observacion_pago' => $proyeccion->cierre->observacion_pago,
+                'fecha_pago' => $proyeccion->cierre->fecha_pago?->toDateTimeString(),
+                'usuario_solicito_reapertura_nombre' => $proyeccion->cierre
+                    ->usuario_solicito_reapertura_nombre,
+                'observacion_solicitud_reapertura' => $proyeccion->cierre
+                    ->observacion_solicitud_reapertura,
+                'fecha_solicitud_reapertura' => $proyeccion->cierre
+                    ->fecha_solicitud_reapertura?->toDateTimeString(),
+                'usuario_reabrio_nombre' => $proyeccion->cierre->usuario_reabrio_nombre,
+                'observacion_reapertura' => $proyeccion->cierre->observacion_reapertura,
+                'fecha_reapertura' => $proyeccion->cierre
+                    ->fecha_reapertura?->toDateTimeString(),
+                'detalles' => $proyeccion->cierre->detalles->map(fn ($detalle) => [
+                    'asesor_id' => $detalle->asesor_id,
+                    'asesor_nombre' => $detalle->asesor_nombre,
+                ])->values()->all(),
+                'ajustes' => $proyeccion->cierre->ajustes->map(fn ($ajuste) => [
+                    'id' => $ajuste->id,
+                    'asesor_nombre' => $ajuste->asesor_nombre,
+                    'periodo_aplicacion' => $ajuste->periodo_aplicacion->format('Y-m'),
+                    'naturaleza' => $ajuste->naturaleza,
+                    'monto' => (float) $ajuste->monto,
+                    'motivo' => $ajuste->motivo,
+                ])->values()->all(),
+            ] : null,
+            'created_at' => $proyeccion->created_at?->toDateTimeString(),
+        ];
+    }
+
+    private function permisosFlujoProyeccion(): array
+    {
+        $usuario = Auth::user();
+
+        return [
+            'ver' => $usuario?->tienePermiso(
+                SubMenu::OPCION_COMISIONES_VER_PROYECCIONES
+            ) ?? false,
+            'simular' => $usuario?->tienePermiso(
+                SubMenu::OPCION_COMISIONES_SIMULAR_PROYECCION
+            ) ?? false,
+            'crear_borrador' => $usuario?->tienePermiso(
+                SubMenu::OPCION_COMISIONES_CREAR_BORRADOR
+            ) ?? false,
+            'exclusiones_periodo' => $usuario?->tienePermiso(
+                SubMenu::OPCION_COMISIONES_EXCLUSIONES_PERIODO
+            ) ?? false,
+            'exclusiones_globales' => $usuario?->tienePermiso(
+                SubMenu::OPCION_COMISIONES_EXCLUSIONES_GLOBALES
+            ) ?? false,
+            'decidir_historica' => $usuario?->tienePermiso(
+                SubMenu::OPCION_COMISIONES_DECIDIR_MORA_HISTORICA
+            ) ?? false,
+            'revisar' => $usuario?->tienePermiso(
+                SubMenu::OPCION_COMISIONES_REVISAR_PROYECCION
+            ) ?? false,
+            'autorizar' => $usuario?->tienePermiso(
+                SubMenu::OPCION_COMISIONES_AUTORIZAR_PROYECCION
+            ) ?? false,
+            'cerrar' => $usuario?->tienePermiso(
+                SubMenu::OPCION_COMISIONES_CERRAR_PROYECCION
+            ) ?? false,
+            'pagar' => $usuario?->tienePermiso(
+                SubMenu::OPCION_COMISIONES_PAGAR_PROYECCION
+            ) ?? false,
+            'solicitar_reapertura' => $usuario?->tienePermiso(
+                SubMenu::OPCION_COMISIONES_SOLICITAR_REAPERTURA
+            ) ?? false,
+            'reabrir' => $usuario?->tienePermiso(
+                SubMenu::OPCION_COMISIONES_REABRIR_PROYECCION
+            ) ?? false,
+            'ajustar' => $usuario?->tienePermiso(
+                SubMenu::OPCION_COMISIONES_AJUSTAR_PROYECCION
+            ) ?? false,
+            'auditoria' => $usuario?->tienePermiso(
+                SubMenu::OPCION_COMISIONES_VER_AUDITORIA
+            ) ?? false,
+        ];
+    }
+
+    private function exigirPermisoProyeccion(string $permiso): void
+    {
+        $usuario = Auth::user();
+        abort_unless($usuario, 401, 'Debe iniciar sesión para realizar esta operación.');
+        abort_unless(
+            $usuario->tienePermiso($permiso),
+            403,
+            'No tiene permiso para realizar esta operación.'
+        );
     }
 
     private function construirEntradaBorrador(array $datos): array
@@ -2667,6 +3264,7 @@ class ReportesComisionesGenerales extends Component
      */
     public function reporteBrechaApFc(Request $request)
     {
+        $this->exigirPermisoProyeccion(SubMenu::OPCION_COMISIONES_VER_AUDITORIA);
         [$fi, $ff] = $this->resolveDateRange($request);
         $tipoBrecha = trim((string) $request->input('tipo_brecha', 'all')); // all|sin_comision|desfase_mes
 
@@ -2832,6 +3430,7 @@ class ReportesComisionesGenerales extends Component
      */
     public function reprocesarBrechaApFc(Request $request)
     {
+        $this->exigirPermisoProyeccion(SubMenu::OPCION_COMISIONES_REVISAR_PROYECCION);
         $facturaIds = collect($request->input('factura_ids', []))
             ->map(fn($v) => (int) $v)
             ->filter(fn($v) => $v > 0)
@@ -3534,6 +4133,7 @@ class ReportesComisionesGenerales extends Component
 
     public function exportarProyeccionesExcel(Request $request)
     {
+        $this->exigirPermisoProyeccion(SubMenu::OPCION_COMISIONES_VER_PROYECCIONES);
         @set_time_limit(0);
         @ini_set('memory_limit', '512M');
 
@@ -3561,6 +4161,7 @@ class ReportesComisionesGenerales extends Component
 
     public function exportarFacturasProyectadasExcel(Request $request)
     {
+        $this->exigirPermisoProyeccion(SubMenu::OPCION_COMISIONES_VER_PROYECCIONES);
         $request->validate([
             'fechaInicio' => ['required', 'date'],
             'fechaFin' => ['required', 'date', 'after_or_equal:fechaInicio'],
@@ -3840,6 +4441,7 @@ class ReportesComisionesGenerales extends Component
      */
     public function exportarProyeccionesExcel15(Request $request)
     {
+        $this->exigirPermisoProyeccion(SubMenu::OPCION_COMISIONES_VER_PROYECCIONES);
         if ((int) Auth::id() !== 2) {
             abort(403, 'No autorizado.');
         }
@@ -4087,6 +4689,7 @@ class ReportesComisionesGenerales extends Component
      */
     public function exportarProyeccionesNomina(Request $request)
     {
+        $this->exigirPermisoProyeccion(SubMenu::OPCION_COMISIONES_VER_PROYECCIONES);
         @set_time_limit(0);
         @ini_set('memory_limit', '512M');
 
@@ -4593,6 +5196,7 @@ class ReportesComisionesGenerales extends Component
      */
     public function reporteCuadreLibroCobros(Request $request)
     {
+        $this->exigirPermisoProyeccion(SubMenu::OPCION_COMISIONES_VER_AUDITORIA);
         [$fi, $ff] = $this->resolveDateRange($request);
         $usuarioId = (int) $request->input('usuario_id', 0);   // mismo parámetro que Proyección
 
@@ -4907,6 +5511,7 @@ class ReportesComisionesGenerales extends Component
      */
     public function reporteAuditoriaContable(Request $request)
     {
+        $this->exigirPermisoProyeccion(SubMenu::OPCION_COMISIONES_VER_AUDITORIA);
         [$fi, $ff] = $this->resolveDateRange($request);
         $vendedorId = (int) $request->input('vendedor_id', 0);
 

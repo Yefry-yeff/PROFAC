@@ -632,7 +632,8 @@ table.dataTable tbody td { font-size: 13px; vertical-align: middle; }
                     <div class="col-md-2 col-sm-12 mb-2">
                         <label class="filter-label">&nbsp;</label>
                         <div style="display:flex;gap:8px;">
-                            <button class="btn-generar" id="btnProyGenerar">
+                            <button class="btn-generar" id="btnProyGenerar"
+                                @disabled(!($permisosProyeccion['simular'] ?? false))>
                                 <i class="fa fa-search"></i> Generar Proyección
                             </button>
                             <button class="btn-limpiar" id="btnProyLimpiar">
@@ -885,7 +886,8 @@ table.dataTable tbody td { font-size: 13px; vertical-align: middle; }
                                 <input type="number" id="proyPorcentajeMora" class="fp-input" value="1" min="0.01" max="100" step="0.01">
                             </div>
                             <div class="col-md-4 col-sm-12 mb-2">
-                                <button type="button" class="btn-generar" id="btnProyRecalcularMora">
+                                <button type="button" class="btn-generar" id="btnProyRecalcularMora"
+                                    @disabled(!($permisosProyeccion['simular'] ?? false))>
                                     <i class="fa fa-sync-alt"></i> Recalcular simulación
                                 </button>
                             </div>
@@ -894,8 +896,19 @@ table.dataTable tbody td { font-size: 13px; vertical-align: middle; }
                     <div id="proyMoraStatus" class="alert alert-secondary">
                         Genere una proyección para calcular la mora global al cierre del período.
                     </div>
+                    <button type="button" id="btnProyDecisionHistorica" class="btn btn-outline-warning mb-3" style="display:none;">
+                        <i class="fa fa-history"></i> Registrar decisión histórica
+                    </button>
                     <div id="proyMoraKpis" class="row" style="display:none;">
-                        <div class="col-md-3 mb-3"><div style="border:1px solid #e2e8f0;border-radius:10px;padding:14px;"><span class="filter-label">Facturas vencidas</span><br><strong id="proyMoraFacturas">0</strong></div></div>
+                        <div class="col-md-3 mb-3">
+                            <div style="border:1px solid #e2e8f0;border-radius:10px;padding:14px;height:100%;">
+                                <span class="filter-label">Facturas vencidas</span><br>
+                                <strong id="proyMoraFacturas">0</strong>
+                                <button type="button" id="btnProyDescargarFacturasMora" class="btn btn-outline-success btn-sm float-right" disabled>
+                                    <i class="fa fa-file-excel-o"></i> Descargar
+                                </button>
+                            </div>
+                        </div>
                         <div class="col-md-3 mb-3"><div style="border:1px solid #e2e8f0;border-radius:10px;padding:14px;"><span class="filter-label">Saldo vencido</span><br><strong id="proyMoraSaldo">L. 0.00</strong></div></div>
                         <div class="col-md-3 mb-3"><div style="border:1px solid #e2e8f0;border-radius:10px;padding:14px;"><span class="filter-label">Penalización potencial</span><br><strong id="proyMoraPotencial">L. 0.00</strong></div></div>
                         <div class="col-md-3 mb-3"><div style="border:1px solid #e2e8f0;border-radius:10px;padding:14px;"><span class="filter-label">Después de exclusiones</span><br><strong id="proyMoraAutorizada">L. 0.00</strong></div></div>
@@ -944,13 +957,17 @@ table.dataTable tbody td { font-size: 13px; vertical-align: middle; }
 
                 <div class="tab-pane fade" id="proy-sub-cierre" role="tabpanel">
                     <div class="alert alert-warning">
-                        <strong>Preparación oficial:</strong> esta pantalla no crea cierres, deuda ni descuentos. Únicamente permite congelar un borrador completo para revisión.
+                        <strong>Flujo oficial:</strong> una comisión presentada reserva el rango y puede reabrirse antes del pago. Después de marcarla pagada, las correcciones se registran como ajustes posteriores.
                     </div>
                     <div class="row">
                         <div class="col-lg-7 mb-3">
                             <div style="border:1px solid #e2e8f0;border-radius:10px;padding:16px;">
                                 <h6 style="font-weight:800;">Lista de preparación</h6>
                                 <div id="proyCierreChecklist"></div>
+                                <hr>
+                                <h6 style="font-weight:800;">Liberación gradual del primer cierre</h6>
+                                <div id="proyLiberacionChecklist"></div>
+                                <div id="proyLiberacionAccion" class="mt-3"></div>
                             </div>
                         </div>
                         <div class="col-lg-5 mb-3">
@@ -968,9 +985,68 @@ table.dataTable tbody td { font-size: 13px; vertical-align: middle; }
                                     <i class="fa fa-sync-alt"></i> Verificar cambios posteriores
                                 </button>
                                 <div id="proyVerificacionEstado" class="alert alert-secondary mt-3 mb-0" style="display:none;"></div>
-                                <button type="button" id="btnProyPrepararCierre" class="btn btn-secondary btn-block mt-3" disabled>
-                                    <i class="fa fa-lock"></i> Cierre real no habilitado
+                                <button type="button" id="btnProyEnviarRevision" class="btn btn-outline-info btn-block mt-2" disabled>
+                                    <i class="fa fa-search"></i> Enviar a revisión
                                 </button>
+                                <button type="button" id="btnProyAutorizar" class="btn btn-success btn-block mt-2" disabled>
+                                    <i class="fa fa-check-double"></i> Autorizar y dejar lista para cierre
+                                </button>
+                                <button type="button" id="btnProyDevolverBorrador" class="btn btn-outline-warning btn-block mt-2" disabled>
+                                    <i class="fa fa-undo"></i> Devolver a borrador
+                                </button>
+                                <button type="button" id="btnProyPrepararCierre" class="btn btn-danger btn-block mt-3" disabled>
+                                    <i class="fa fa-paper-plane"></i> Presentar comisión oficialmente
+                                </button>
+                                <div id="proyCierreEstado" class="alert alert-success mt-3 mb-0" style="display:none;"></div>
+                                <button type="button" id="btnProyMarcarPagada" class="btn btn-success btn-block mt-2" style="display:none;">
+                                    <i class="fa fa-money-check"></i> Marcar comisión como pagada
+                                </button>
+                                <button type="button" id="btnProySolicitarReapertura" class="btn btn-outline-warning btn-block mt-2" style="display:none;">
+                                    <i class="fa fa-file-signature"></i> Solicitar reapertura
+                                </button>
+                                <button type="button" id="btnProyAutorizarReapertura" class="btn btn-warning btn-block mt-2" style="display:none;">
+                                    <i class="fa fa-lock-open"></i> Autorizar reapertura
+                                </button>
+                                <button type="button" id="btnProyRegistrarAjuste" class="btn btn-outline-primary btn-block mt-2" style="display:none;">
+                                    <i class="fa fa-balance-scale"></i> Registrar ajuste posterior
+                                </button>
+                                <button type="button" id="btnProyDescargarAnexoMora" class="btn btn-outline-success btn-block mt-2" style="display:none;">
+                                    <i class="fa fa-file-excel-o"></i> Descargar anexo de aplicación de mora
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="proyRevisionPanel" style="display:none;">
+                        <div class="row">
+                            <div class="col-lg-6 mb-3">
+                                <div style="border:1px solid #bfdbfe;border-radius:10px;padding:16px;height:100%;">
+                                    <h6 style="font-weight:800;color:#1d4ed8;">Snapshot oficial</h6>
+                                    <div id="proyRevisionSnapshot" class="small text-muted"></div>
+                                </div>
+                            </div>
+                            <div class="col-lg-6 mb-3">
+                                <div style="border:1px solid #fecaca;border-radius:10px;padding:16px;height:100%;">
+                                    <h6 style="font-weight:800;color:#b91c1c;">Diferencias posteriores</h6>
+                                    <div id="proyRevisionDiferencias" class="small text-muted"></div>
+                                </div>
+                            </div>
+                            <div class="col-lg-6 mb-3">
+                                <div style="border:1px solid #fde68a;border-radius:10px;padding:16px;height:100%;">
+                                    <h6 style="font-weight:800;color:#92400e;">Asesores inactivos o por revisar</h6>
+                                    <div id="proyRevisionInactivos" class="small text-muted"></div>
+                                </div>
+                            </div>
+                            <div class="col-lg-6 mb-3">
+                                <div style="border:1px solid #ddd6fe;border-radius:10px;padding:16px;height:100%;">
+                                    <h6 style="font-weight:800;color:#6d28d9;">Exclusiones congeladas</h6>
+                                    <div id="proyRevisionExclusiones" class="small text-muted"></div>
+                                </div>
+                            </div>
+                            <div class="col-12 mb-3">
+                                <div style="border:1px solid #d1fae5;border-radius:10px;padding:16px;">
+                                    <h6 style="font-weight:800;color:#047857;">Historial de estados</h6>
+                                    <div id="proyRevisionHistorial" class="small text-muted"></div>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -1206,7 +1282,8 @@ table.dataTable tbody td { font-size: 13px; vertical-align: middle; }
                     <div class="col-md-3 col-sm-12 mb-2">
                         <label class="filter-label">&nbsp;</label>
                         <div style="display:flex;gap:8px;">
-                            <button class="btn-generar" id="btnCuadreGenerar">
+                            <button class="btn-generar" id="btnCuadreGenerar"
+                                @disabled(!($permisosProyeccion['auditoria'] ?? false))>
                                 <i class="fa fa-balance-scale"></i> Generar Cuadre
                             </button>
                             <button class="btn-limpiar" id="btnCuadreLimpiar">
@@ -1356,7 +1433,8 @@ table.dataTable tbody td { font-size: 13px; vertical-align: middle; }
                     <div class="col-md-3 col-sm-12 mb-2">
                         <label class="filter-label">&nbsp;</label>
                         <div style="display:flex;gap:8px;">
-                            <button class="btn-generar" id="btnAudGenerar" style="background:#dc2626;">
+                            <button class="btn-generar" id="btnAudGenerar" style="background:#dc2626;"
+                                @disabled(!($permisosProyeccion['auditoria'] ?? false))>
                                 <i class="fa fa-search-dollar"></i> Auditar
                             </button>
                             <button class="btn-limpiar" id="btnAudLimpiar">

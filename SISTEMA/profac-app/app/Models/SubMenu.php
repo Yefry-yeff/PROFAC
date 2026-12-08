@@ -34,6 +34,22 @@ class SubMenu extends Model
     public const URL_CATALOGO_APOYO = 'producto/apoyo/registro';
     public const OPCION_APOYO_SUBIR_FOTO = 'producto/apoyo/registro/opcion/subir-foto';
 
+    public const URL_COMISIONES_GENERAL = 'comisiones/general';
+    public const OPCION_COMISIONES_VER_PROYECCIONES = self::URL_COMISIONES_GENERAL . '/opcion/ver-proyecciones';
+    public const OPCION_COMISIONES_SIMULAR_PROYECCION = self::URL_COMISIONES_GENERAL . '/opcion/simular-proyeccion';
+    public const OPCION_COMISIONES_CREAR_BORRADOR = self::URL_COMISIONES_GENERAL . '/opcion/crear-borrador';
+    public const OPCION_COMISIONES_EXCLUSIONES_PERIODO = self::URL_COMISIONES_GENERAL . '/opcion/exclusiones-periodo';
+    public const OPCION_COMISIONES_EXCLUSIONES_GLOBALES = self::URL_COMISIONES_GENERAL . '/opcion/exclusiones-globales';
+    public const OPCION_COMISIONES_DECIDIR_MORA_HISTORICA = self::URL_COMISIONES_GENERAL . '/opcion/decidir-mora-historica';
+    public const OPCION_COMISIONES_REVISAR_PROYECCION = self::URL_COMISIONES_GENERAL . '/opcion/revisar-proyeccion';
+    public const OPCION_COMISIONES_AUTORIZAR_PROYECCION = self::URL_COMISIONES_GENERAL . '/opcion/autorizar-proyeccion';
+    public const OPCION_COMISIONES_CERRAR_PROYECCION = self::URL_COMISIONES_GENERAL . '/opcion/cerrar-proyeccion';
+    public const OPCION_COMISIONES_PAGAR_PROYECCION = self::URL_COMISIONES_GENERAL . '/opcion/pagar-proyeccion';
+    public const OPCION_COMISIONES_SOLICITAR_REAPERTURA = self::URL_COMISIONES_GENERAL . '/opcion/solicitar-reapertura';
+    public const OPCION_COMISIONES_REABRIR_PROYECCION = self::URL_COMISIONES_GENERAL . '/opcion/reabrir-proyeccion';
+    public const OPCION_COMISIONES_AJUSTAR_PROYECCION = self::URL_COMISIONES_GENERAL . '/opcion/ajustar-proyeccion';
+    public const OPCION_COMISIONES_VER_AUDITORIA = self::URL_COMISIONES_GENERAL . '/opcion/ver-auditoria';
+
     protected $fillable = [
         'url',
         'nombre',

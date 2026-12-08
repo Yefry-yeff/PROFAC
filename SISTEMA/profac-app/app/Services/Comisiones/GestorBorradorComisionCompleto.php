@@ -71,7 +71,10 @@ class GestorBorradorComisionCompleto
                 ->where('hash_snapshot_completo', $hash)
                 ->first();
 
-            if ($existente) {
+            if ($existente && !in_array($existente->proyeccion->estado, [
+                ModelComisionProyeccionPeriodo::ESTADO_REABIERTA,
+                ModelComisionProyeccionPeriodo::ESTADO_ANULADA,
+            ], true)) {
                 return $existente->proyeccion->load($this->relaciones());
             }
 

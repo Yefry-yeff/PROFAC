@@ -118,4 +118,12 @@ class ModelComisionProyeccionPeriodo extends Model
             'comision_proyeccion_periodo_id'
         )->latestOfMany();
     }
+
+    public function cierre(): HasOne
+    {
+        return $this->hasOne(
+            ModelComisionProyeccionCierre::class,
+            'comision_proyeccion_periodo_id'
+        );
+    }
 }

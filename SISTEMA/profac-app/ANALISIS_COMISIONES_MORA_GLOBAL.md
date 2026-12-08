@@ -2080,6 +2080,33 @@ componentes modificados, usuario y fecha. Una versión completa no puede pasar a
 `LISTA PARA CIERRE` si no tiene una verificación vigente y sin diferencias. La verificación
 no registra deuda, descuentos ni cierres.
 
+### 08/12/2026 - Ejecución de Fase 13
+
+Se implementó el flujo visual y auditable:
+
+```text
+BORRADOR → EN REVISIÓN → LISTA PARA CIERRE
+```
+
+La revisión muestra el snapshot consolidado, diferencias posteriores, asesores inactivos,
+exclusiones congeladas e historial de estados. Devolver una versión a borrador y autorizarla
+requieren una observación.
+
+La autorización:
+
+- requiere el permiso específico de autorización;
+- regenera y verifica nuevamente la versión;
+- se bloquea si detecta cualquier cambio;
+- registra usuario, fecha, observación y transición;
+- no crea cierres ni movimientos de cuenta corriente.
+
+Se agregaron permisos configurables para revisar y autorizar la Proyección Oficial. Ambos se
+asignan inicialmente al rol Administrador y pueden administrarse mediante las opciones del
+menú. La migración `000007` fue aplicada individualmente sobre `profac_app` y quedó registrada
+en el lote 10.
+
+El botón de cierre real continúa deshabilitado.
+
 ### Fase 14. Cerrar desde la Proyección Oficial
 
 El cierre tomará exactamente la comisión congelada.
@@ -2099,6 +2126,36 @@ Dentro de una transacción:
 11. cerrar versión;
 12. registrar auditoría.
 
+### 08/12/2026 - Ejecución de Fase 14
+
+Se implementó el cierre oficial transaccional e idempotente por período.
+
+El cierre:
+
+- exige una versión en estado `LISTA PARA CIERRE`;
+- requiere el permiso específico de cierre y una observación;
+- regenera y verifica nuevamente la vigencia antes de iniciar;
+- bloquea la proyección y el período;
+- impide cerrar dos versiones para el mismo período;
+- valida que la cuenta corriente de cada asesor coincida con el snapshot;
+- registra la penalización autorizada como cargo;
+- registra el descuento aplicado como abono;
+- valida el saldo final contra la deuda o crédito siguiente congelado;
+- persiste la comisión final por asesor;
+- concilia `comision_periodo` usando la comisión final oficial;
+- marca la versión como `CERRADA`;
+- registra auditoría en el historial de la proyección y del período.
+
+Las tablas de cierre conservan la cabecera y el detalle inmutable por asesor, incluyendo las
+referencias a los movimientos contables generados. Un reintento sobre la misma versión devuelve
+el cierre existente sin duplicar movimientos.
+
+Se agregó un permiso configurable para cerrar desde la Proyección Oficial, asignado inicialmente
+al rol Administrador. La migración `000008` fue revisada con `--pretend`, aplicada
+individualmente sobre `profac_app` y registrada en el lote 11.
+
+La aplicación de la migración no creó cierres ni detalles funcionales reales.
+
 ### Fase 15. Documentos
 
 Mantener sin cambios:
@@ -2113,14 +2170,89 @@ Agregar por separado:
 Anexo de aplicación de mora
 ```
 
+### 08/12/2026 - Ejecución de Fase 15
+
+Se mantuvo sin cambios la descarga de la Nómina Proyectada y se agregó un documento Excel
+independiente para cada cierre oficial.
+
+El anexo contiene:
+
+1. **Resumen aplicado**
+   - período, versión y hash del snapshot;
+   - usuario, fecha y observación del cierre;
+   - comisión base, penalización autorizada, descuento y comisión final;
+   - deuda y crédito siguientes;
+   - detalle por asesor;
+   - referencias de los movimientos de penalización y descuento.
+2. **Mora por factura**
+   - factura, cliente y asesor histórico;
+   - estado del asesor;
+   - fechas y días de mora;
+   - cartera y saldo congelado;
+   - penalización potencial, excluida y autorizada;
+   - identificadores de exclusión;
+   - indicador de revisión.
+
+El archivo solo puede descargarse cuando existe un cierre oficial y requiere el permiso de
+cierre. Se genera exclusivamente desde los snapshots y detalles inmutables del cierre, sin
+recalcular datos actuales.
+
 ### Fase 16. Reapertura y ajustes
 
 - Antes del pago: reapertura controlada con contramovimientos y nueva versión.
 - Después del pago: ajuste en un período posterior.
 
+### 08/12/2026 - Ejecución de Fase 16
+
+Se definió un ciclo explícito para la comisión oficial:
+
+1. **Presentada**
+   - La presentación aplica los movimientos del snapshot y reserva el rango mensual.
+   - Mientras permanezca presentada no puede generarse otra comisión oficial para ese rango.
+   - Antes del pago puede reabrirse con una observación obligatoria.
+2. **Reabierta**
+   - No elimina el cierre ni sus movimientos originales.
+   - Registra contramovimientos idempotentes, reabre la conciliación y libera el período.
+   - Permite generar una versión nueva incluso cuando el snapshot recalculado coincide.
+3. **Pagada**
+   - Se marca explícitamente por una persona autorizada y conserva usuario, fecha y observación.
+   - Ya no admite reapertura.
+   - Las correcciones se registran como cargos o créditos en el siguiente período abierto.
+
+Los ajustes posteriores conservan el cierre de origen, asesor, período original, período de
+aplicación, naturaleza, monto, movimiento de cuenta corriente, usuario y motivo. Cada
+operación utiliza una clave idempotente y todo el historial permanece append-only.
+
 ### Fase 17. Permisos
 
 Separar permisos para simulación, borrador, exclusiones, histórico, revisión, autorización, cierre, reapertura, ajustes y auditoría.
+
+### 08/12/2026 - Ejecución de Fase 17
+
+Se separaron permisos efectivos, asignados inicialmente al rol Administrador, para:
+
+1. ver Proyección Oficial;
+2. generar simulaciones de comisión y mora;
+3. crear el borrador oficial;
+4. administrar exclusiones por período;
+5. administrar exclusiones globales;
+6. decidir la cartera histórica;
+7. revisar y devolver versiones;
+8. autorizar versiones;
+9. presentar la comisión;
+10. marcar la comisión como pagada;
+11. solicitar reapertura;
+12. autorizar reapertura;
+13. registrar ajustes posteriores;
+14. consultar auditoría.
+
+Los endpoints de simulación, borrador, revisión, autorización, presentación, pago,
+reapertura, ajustes, documentos y auditoría validan su permiso en el servidor. La interfaz
+solo habilita las acciones permitidas, sin sustituir la validación backend.
+
+La reapertura quedó separada en dos pasos. La solicitud conserva usuario, fecha, motivo y
+mantiene reservado el período sin crear contramovimientos. Solamente la autorización de
+reapertura ejecuta las reversiones y libera el rango.
 
 ### Fase 18. Pruebas integrales
 
@@ -2135,6 +2267,14 @@ Cubrir:
 - reapertura;
 - documentos.
 
+Resultado:
+
+- se verificó la permanencia y reducción progresiva de una misma factura en mora hasta liquidar su saldo;
+- se verificó el cierre con comisión insuficiente y el traslado de la deuda restante;
+- la resolución por escala conserva la categoría original cuando el precio vendido no alcanza el mínimo;
+- el Libro de Cobros conserva su contrato de 21 columnas base y las columnas adicionales de Promerica;
+- matriz integral ejecutada sobre `profac_app_testing`: **65 pruebas aprobadas, 479 aserciones y 0 fallos**.
+
 ### Fase 19. Liberación gradual
 
 1. Simulación.
@@ -2142,6 +2282,27 @@ Cubrir:
 3. Decisión histórica.
 4. Borrador oficial sin cierre.
 5. Primer cierre controlado.
+
+Resultado técnico:
+
+- se agregó un registro append-only de hitos por período para simulación validada, comparación manual, respaldo, revisión de Recursos Humanos y revisión contable;
+- cada hito exige usuario, observación y el cumplimiento de los hitos anteriores;
+- una confirmación idéntica es idempotente y la evidencia registrada no puede reemplazarse;
+- la decisión histórica puede registrarse desde Proyecciones con su permiso independiente;
+- cuando se selecciona un usuario en los filtros de Proyecciones, los KPI, asesores, clientes, incidencias y detalle de mora se limitan completamente a esa persona;
+- la tarjeta de facturas vencidas permite descargar un XLSX fiscal con factura, CAI, correlativo, cliente, vendedor, cantidad de productos, bases gravada, exenta y exonerada, ISV, total, saldo, fechas, mora y notas de crédito activas;
+- la generación de Proyecciones muestra progreso real por consulta, reglas de escala, Política Anterior, mora y consolidación; los cálculos independientes de Política Anterior y mora se ejecutan en paralelo;
+- la interfaz muestra el avance y solamente ofrece el siguiente hito al usuario autorizado;
+- mientras no exista ningún cierre oficial previo, la presentación queda bloqueada en el servicio de cierre hasta completar los cinco hitos;
+- después del primer cierre controlado, los períodos siguientes conservan el flujo oficial normal de revisión, autorización y presentación;
+- la migración `2026_12_08_000011_create_comision_liberacion_hito_table.php` fue aplicada individualmente en `profac_app`, batch 15;
+- después de la migración, `profac_app` conserva **0 hitos y 0 cierres oficiales**: ninguna evidencia ni presentación real fue creada automáticamente;
+- matriz integral ejecutada sobre `profac_app_testing`: **67 pruebas aprobadas, 494 aserciones y 0 fallos**;
+- la compilación de vistas Blade y la validación de sintaxis JavaScript finalizaron correctamente.
+
+Estado operativo:
+
+> La implementación técnica está completa. El primer cierre real permanece pendiente y solo podrá ejecutarse cuando los responsables registren evidencia auténtica de simulación, comparación, respaldo y revisiones.
 
 ---
 

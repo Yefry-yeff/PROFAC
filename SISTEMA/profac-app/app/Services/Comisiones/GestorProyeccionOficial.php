@@ -146,8 +146,12 @@ class GestorProyeccionOficial
     public function marcarListaParaCierre(
         int $proyeccionId,
         int $usuarioId,
-        ?string $observacion = null
+        string $observacion
     ): ModelComisionProyeccionPeriodo {
+        if (trim($observacion) === '') {
+            throw new InvalidArgumentException('La observación es requerida para autorizar la versión.');
+        }
+
         return $this->transicionar(
             $proyeccionId,
             ModelComisionProyeccionPeriodo::ESTADO_LISTA_CIERRE,
