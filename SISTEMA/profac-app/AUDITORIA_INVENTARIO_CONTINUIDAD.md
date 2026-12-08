@@ -1,6 +1,6 @@
 # Continuidad del módulo de auditoría de inventario
 
-Última actualización: 7 de diciembre de 2026.
+Última actualización: 8 de diciembre de 2026.
 
 ## Cómo retomar el trabajo
 
@@ -24,7 +24,7 @@ controlado de productos. Los reportes principales son:
 
 ## Universo de productos
 
-- El universo actual contiene 93 productos.
+- El universo actual contiene 97 productos.
 - La fuente única es `ConsultaComprasVentas::PRODUCTOS_AUDITADOS`.
 - El producto 1960 fue agregado después de detectar una omisión.
 - El producto 1944 fue agregado después de detectar que sus movimientos estaban sincronizados pero
@@ -34,6 +34,8 @@ controlado de productos. Los reportes principales son:
 - Los productos 2901, 3417 y 5168 fueron agregados posteriormente por solicitud del usuario.
 - La solicitud del 7 de diciembre de 2026 incluyó los productos 2901, 3417, 5168, 7922 y 4358;
   7922 y 4358 ya pertenecían al universo, por lo que no se duplicaron.
+- La solicitud del 8 de diciembre de 2026 incluyó los productos 8070, 8069, 5144, 5145, 3704 y
+  5591; 8069 y 5591 ya pertenecían al universo, por lo que no se duplicaron.
 - En `profac_app_pruebas`, después de la sincronización completa del 7 de diciembre de 2026:
   - El producto 2901 tiene 663 movimientos sincronizados.
   - El producto 3417 tiene 550 movimientos sincronizados.
@@ -42,7 +44,7 @@ controlado de productos. Los reportes principales son:
   - El producto 5819 tiene 35 movimientos sincronizados.
   - El producto 7922 tiene 66 movimientos sincronizados.
 - El producto 4591 ya está incluido.
-- Los Excel por producto deben contener exactamente 93 hojas.
+- Los Excel por producto deben contener exactamente 97 hojas.
 - El producto 8069 no tiene movimientos dentro del período 2022-2025 y su hoja puede quedar en cero.
 
 ## Período de los Excel Kardex

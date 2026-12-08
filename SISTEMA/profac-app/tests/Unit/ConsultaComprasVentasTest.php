@@ -20,8 +20,14 @@ class ConsultaComprasVentasTest extends TestCase
         $this->assertContains(2901, $productos);
         $this->assertContains(3417, $productos);
         $this->assertContains(5168, $productos);
-        $this->assertCount(93, $productos);
-        $this->assertCount(93, array_unique($productos));
+        $this->assertContains(8070, $productos);
+        $this->assertContains(8069, $productos);
+        $this->assertContains(5144, $productos);
+        $this->assertContains(5145, $productos);
+        $this->assertContains(3704, $productos);
+        $this->assertContains(5591, $productos);
+        $this->assertCount(97, $productos);
+        $this->assertCount(97, array_unique($productos));
     }
 
     public function test_normaliza_filtros_permitidos(): void
