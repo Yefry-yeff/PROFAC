@@ -20,9 +20,16 @@ use App\Livewire\Reportes\ComisionPoliticaAnterior;
 use App\Models\Comisiones\ModelComisionPeriodo;
 use App\Services\Comisiones\GeneradorFacturasComision;
 use App\Services\Comisiones\AplicadorRetencionesMora;
+use App\Services\Comisiones\CalculadorMoraGlobalComisiones;
+use App\Services\Comisiones\CuentaCorrienteAsesor;
+use App\Services\Comisiones\GestorExclusionesMora;
 use App\Services\Comisiones\ProcesadorComisiones;
+use App\Models\Comisiones\ModelComisionMoraExclusion;
+use App\Models\Comisiones\ModelComisionMoraHistoricaDecision;
+use App\Models\Comisiones\ModelComisionProyeccionPeriodo;
 use App\Support\Comisiones\CategoriaComisionPorPrecio;
 use App\Support\Comisiones\PrecioComisionProyeccion;
+use App\Support\Comisiones\ProyeccionOficial;
 use App\Support\Comisiones\ProyeccionEspecial15;
 
 class ReportesComisionesGenerales extends Component
@@ -1482,6 +1489,7 @@ class ReportesComisionesGenerales extends Component
             return response()->json([
                 'data' => [],
                 'excluidas' => [],
+                'oficial' => ProyeccionOficial::consolidar([]),
                 'totales' => [
                     'facturas_proyectadas' => 0,
                     'registros_proyectados' => 0,
@@ -1529,6 +1537,7 @@ class ReportesComisionesGenerales extends Component
             return response()->json([
                 'data' => [],
                 'excluidas' => [],
+                'oficial' => ProyeccionOficial::consolidar([]),
                 'totales' => [
                     'facturas_proyectadas' => 0,
                     'registros_proyectados' => 0,
@@ -2299,7 +2308,127 @@ class ReportesComisionesGenerales extends Component
         return response()->json([
             'data' => $filas,
             'excluidas' => $excluidas,
+            'oficial' => ProyeccionOficial::consolidar($filas),
             'totales' => $totales,
+        ]);
+    }
+
+    public function reporteMoraProyecciones(Request $request)
+    {
+        $datos = $request->validate([
+            'fecha_corte' => ['required', 'date_format:Y-m-d'],
+            'porcentaje' => ['required', 'numeric', 'gt:0', 'max:100'],
+            'fecha_corte_historico' => ['required', 'date_format:Y-m-d'],
+            'usuario_id' => ['nullable', 'integer', 'min:1'],
+        ]);
+        $periodo = substr($datos['fecha_corte'], 0, 7);
+        $mora = app(CalculadorMoraGlobalComisiones::class)->calcular(
+            $datos['fecha_corte'],
+            (float) $datos['porcentaje'],
+            $datos['fecha_corte_historico']
+        );
+        $mora = app(GestorExclusionesMora::class)->aplicar($mora, $periodo);
+        $decision = ModelComisionMoraHistoricaDecision::query()
+            ->whereDate('fecha_corte_historico', $datos['fecha_corte_historico'])
+            ->orderByDesc('version')
+            ->first();
+        $exclusiones = ModelComisionMoraExclusion::query()
+            ->where(function ($query) use ($periodo) {
+                $query->where('alcance', ModelComisionMoraExclusion::ALCANCE_GLOBAL)
+                    ->orWhere(function ($periodoQuery) use ($periodo) {
+                        $periodoQuery
+                            ->where('alcance', ModelComisionMoraExclusion::ALCANCE_PERIODO)
+                            ->whereDate('periodo', $periodo . '-01');
+                    });
+            })
+            ->orderByDesc('id')
+            ->get();
+        $proyeccion = ModelComisionProyeccionPeriodo::query()
+            ->whereDate('periodo', $periodo . '-01')
+            ->orderByDesc('version')
+            ->first();
+        $detalle = collect($mora['detalle']);
+        $historicaAutorizable = round((float) $detalle
+            ->where('cartera', 'historica')
+            ->sum('penalizacion_autorizada'), 2);
+        $corrienteAutorizada = round((float) $detalle
+            ->where('cartera', 'corriente')
+            ->sum('penalizacion_autorizada'), 2);
+        $sinClasificar = round((float) $detalle
+            ->where('cartera', 'sin_clasificar')
+            ->sum('penalizacion_autorizada'), 2);
+        $historicaIncorporada = $decision?->decision
+            === ModelComisionMoraHistoricaDecision::DECISION_INCORPORAR;
+        $penalizacionConsiderada = $decision
+            ? round(
+                ($historicaIncorporada ? $historicaAutorizable : 0)
+                + $corrienteAutorizada
+                + $sinClasificar,
+                2
+            )
+            : null;
+        $usuarioId = (int) ($datos['usuario_id'] ?? 0);
+        $moraUsuario = $usuarioId > 0
+            ? $detalle->where('asesor_id', $usuarioId)
+            : collect();
+        $saldoCuenta = $usuarioId > 0
+            ? app(CuentaCorrienteAsesor::class)->saldoActual($usuarioId)
+            : 0.0;
+        $historicaUsuario = round((float) $moraUsuario
+            ->where('cartera', 'historica')
+            ->sum('penalizacion_autorizada'), 2);
+        $corrienteUsuario = round((float) $moraUsuario
+            ->where('cartera', 'corriente')
+            ->sum('penalizacion_autorizada'), 2);
+        $sinClasificarUsuario = round((float) $moraUsuario
+            ->where('cartera', 'sin_clasificar')
+            ->sum('penalizacion_autorizada'), 2);
+
+        return response()->json([
+            'mora' => $mora,
+            'decision_historica' => $decision ? [
+                'id' => $decision->id,
+                'version' => $decision->version,
+                'decision' => $decision->decision,
+                'fecha_corte_historico' => $decision->fecha_corte_historico->toDateString(),
+                'usuario_nombre' => $decision->usuario_nombre,
+                'motivo' => $decision->motivo,
+                'created_at' => $decision->created_at?->toDateTimeString(),
+            ] : null,
+            'simulacion' => [
+                'penalizacion_historica_autorizable' => $historicaAutorizable,
+                'penalizacion_corriente_autorizada' => $corrienteAutorizada,
+                'penalizacion_sin_clasificar' => $sinClasificar,
+                'penalizacion_considerada' => $penalizacionConsiderada,
+                'bloqueada_por_historico' => $detalle->where('cartera', 'historica')->isNotEmpty()
+                    && !$decision,
+            ],
+            'simulacion_usuario' => [
+                'usuario_id' => $usuarioId ?: null,
+                'saldo_cuenta' => $saldoCuenta,
+                'deuda_anterior' => max($saldoCuenta, 0),
+                'credito_anterior' => max(-$saldoCuenta, 0),
+                'penalizacion_historica_autorizable' => $historicaUsuario,
+                'penalizacion_corriente_autorizada' => $corrienteUsuario,
+                'penalizacion_sin_clasificar' => $sinClasificarUsuario,
+                'penalizacion_considerada' => $decision
+                    ? round(
+                        ($historicaIncorporada ? $historicaUsuario : 0)
+                        + $corrienteUsuario
+                        + $sinClasificarUsuario,
+                        2
+                    )
+                    : null,
+            ],
+            'exclusiones' => $exclusiones,
+            'proyeccion_oficial' => $proyeccion ? [
+                'id' => $proyeccion->id,
+                'version' => $proyeccion->version,
+                'estado' => $proyeccion->estado,
+                'hash_snapshot' => $proyeccion->hash_snapshot,
+                'comision_base_oficial' => (float) $proyeccion->comision_base_oficial,
+                'created_at' => $proyeccion->created_at?->toDateTimeString(),
+            ] : null,
         ]);
     }
 

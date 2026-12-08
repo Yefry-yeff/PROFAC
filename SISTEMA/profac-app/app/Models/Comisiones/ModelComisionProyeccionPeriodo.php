@@ -1,0 +1,80 @@
+<?php
+
+namespace App\Models\Comisiones;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class ModelComisionProyeccionPeriodo extends Model
+{
+    public const ESTADO_BORRADOR = 'borrador';
+    public const ESTADO_EN_REVISION = 'en_revision';
+    public const ESTADO_LISTA_CIERRE = 'lista_cierre';
+    public const ESTADO_CERRADA = 'cerrada';
+    public const ESTADO_REABIERTA = 'reabierta';
+    public const ESTADO_ANULADA = 'anulada';
+
+    protected $table = 'comision_proyeccion_periodo';
+
+    protected $fillable = [
+        'periodo',
+        'fecha_inicio',
+        'fecha_fin',
+        'version',
+        'estado',
+        'contrato_version',
+        'filtros',
+        'resumen_oficial',
+        'hash_snapshot',
+        'cantidad_usuarios',
+        'cantidad_facturas',
+        'cantidad_registros',
+        'comision_escala_bruta',
+        'retencion_pago_tardio',
+        'comision_escala_neta',
+        'comision_politica_anterior',
+        'comision_base_oficial',
+        'usuario_creador',
+        'usuario_autorizador',
+        'usuario_cerro',
+        'fecha_autorizacion',
+        'fecha_cierre',
+        'observacion',
+    ];
+
+    protected $casts = [
+        'periodo' => 'date',
+        'fecha_inicio' => 'date',
+        'fecha_fin' => 'date',
+        'version' => 'integer',
+        'contrato_version' => 'integer',
+        'filtros' => 'array',
+        'resumen_oficial' => 'array',
+        'cantidad_usuarios' => 'integer',
+        'cantidad_facturas' => 'integer',
+        'cantidad_registros' => 'integer',
+        'comision_escala_bruta' => 'decimal:4',
+        'retencion_pago_tardio' => 'decimal:4',
+        'comision_escala_neta' => 'decimal:4',
+        'comision_politica_anterior' => 'decimal:4',
+        'comision_base_oficial' => 'decimal:4',
+        'fecha_autorizacion' => 'datetime',
+        'fecha_cierre' => 'datetime',
+    ];
+
+    public function detalles(): HasMany
+    {
+        return $this->hasMany(
+            ModelComisionProyeccionDetalle::class,
+            'comision_proyeccion_periodo_id'
+        );
+    }
+
+    public function estadosLog(): HasMany
+    {
+        return $this->hasMany(
+            ModelComisionProyeccionEstadoLog::class,
+            'comision_proyeccion_periodo_id'
+        );
+    }
+}

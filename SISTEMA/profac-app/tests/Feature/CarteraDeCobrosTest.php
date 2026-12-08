@@ -146,6 +146,60 @@ class CarteraDeCobrosTest extends TestCase
         $this->assertEquals(60, DB::table('aplicacion_pagos')->where('factura_id', 1)->value('saldo'));
     }
 
+    public function test_unified_balance_uses_direct_payments_without_ap_and_latest_active_account(): void
+    {
+        $this->factura(1, ['total' => 150], null);
+        $this->factura(2, ['tipo_venta_id' => 3, 'sub_total' => 80, 'total' => 92], null);
+        $this->factura(3, ['total' => 150], '60');
+        $this->factura(4, [], null);
+
+        DB::table('pago_venta')->insert([
+            ['factura_id' => 1, 'estado_venta_id' => 1, 'monto' => 40],
+            ['factura_id' => 1, 'estado_venta_id' => 0, 'monto' => 20],
+            ['factura_id' => 2, 'estado_venta_id' => 1, 'monto' => 30],
+            ['factura_id' => 3, 'estado_venta_id' => 1, 'monto' => 90],
+        ]);
+        DB::table('aplicacion_pagos')->where('factura_id', 3)->update([
+            'total_factura_cargo' => 100,
+        ]);
+        DB::table('aplicacion_pagos')->insert([
+            [
+                'id' => 40,
+                'factura_id' => 4,
+                'estado' => 1,
+                'estado_cerrado' => null,
+                'saldo' => 80,
+                'total_factura_cargo' => 100,
+            ],
+            [
+                'id' => 41,
+                'factura_id' => 4,
+                'estado' => 1,
+                'estado_cerrado' => null,
+                'saldo' => 20,
+                'total_factura_cargo' => 100,
+            ],
+        ]);
+
+        $saldos = app(SaldoCobro::class)
+            ->pendientes()
+            ->orderBy('f.id')
+            ->pluck('saldo', 'f.id')
+            ->map(fn ($saldo) => (float) $saldo)
+            ->all();
+
+        $this->assertSame([
+            1 => 110.0,
+            2 => 50.0,
+            3 => 110.0,
+            4 => 20.0,
+        ], $saldos);
+
+        Livewire::test(CarteraDeCobros::class)
+            ->assertViewHas('metricas', fn ($metricas) => $metricas['total'] === 29000
+                && $metricas['facturas'] === 4);
+    }
+
     public function test_invoice_modal_groups_warehouse_lots_and_preserves_original_totals_and_current_balance(): void
     {
         $this->factura(1, ['nombre_cliente' => 'Cliente al facturar', 'rtn' => '000123', 'sub_total' => 100, 'isv' => 15, 'total' => 115], '60');

@@ -612,6 +612,47 @@ La funcionalidad se considerará correcta cuando:
 
 La nueva funcionalidad se desarrollará a partir de la pantalla y los cálculos de **Proyecciones**.
 
+### 18.1. Proyecciones como única fuente oficial de pago
+
+Se confirmó que la empresa actualmente paga utilizando los resultados obtenidos en Proyecciones y omite los demás acumulados o reportes para determinar el monto pagable.
+
+Por lo tanto:
+
+> Proyecciones será la única fuente oficial para determinar la comisión base.
+
+La regla será:
+
+```text
+Lo que no esté incluido en la Proyección Oficial
+no forma parte del pago de comisiones.
+```
+
+El cierre:
+
+- no volverá a calcular comisiones;
+- no reemplazará el resultado con `comision_empleado`;
+- no realizará una suma independiente de `facturas_comision`;
+- no utilizará otro reporte como fuente alternativa;
+- tomará exactamente la versión oficial congelada de Proyecciones.
+
+Las demás tablas y módulos podrán:
+
+- alimentar los cálculos internos de Proyecciones;
+- conservar compatibilidad;
+- registrar auditoría;
+- guardar movimientos históricos;
+- presentar consultas.
+
+No podrán modificar el monto base aprobado después de congelar la Proyección Oficial.
+
+La nueva mora se aplicará así:
+
+```text
+Comisión base oficial de Proyecciones
+- descuento aplicable por mora y deuda
+= comisión final pagable
+```
+
 La proyección actual y la mora global representan universos diferentes:
 
 ```text
@@ -1738,4 +1779,1916 @@ No se comenzará por el botón de cierre. Primero debe quedar confiable:
 12. Usar contramovimientos y nuevas versiones para correcciones.
 13. Implementar primero en modo simulación.
 14. Comparar contra resultados manuales antes del primer cierre real.
+
+---
+
+## 34. Roadmap revisado con Proyecciones como fuente oficial
+
+Esta revisión reemplaza el orden operativo anterior cuando exista cualquier diferencia de interpretación. Las fases técnicas previas siguen siendo referencia, pero la ejecución deberá respetar el siguiente orden.
+
+### Fase 1. Proteger la proyección completa actual
+
+Objetivo:
+
+> Identificar y proteger exactamente el resultado que la empresa utiliza actualmente para pagar.
+
+Se deberán probar:
+
+1. Universo de facturas:
+   - pagadas;
+   - cerradas;
+   - saldo cero;
+   - fecha efectiva;
+   - filtros de rango.
+2. Cálculo por producto:
+   - cantidad vendida;
+   - devoluciones;
+   - precio ingresado;
+   - precio seleccionado;
+   - categoría;
+   - escala;
+   - porcentaje;
+   - base comisionable;
+   - comisión por línea.
+3. Cálculo por actor:
+   - asesor;
+   - teleasesor;
+   - gestor;
+   - roles deshabilitados;
+   - prevención de duplicados.
+4. Reglas especiales:
+   - política anterior;
+   - nueva política;
+   - facturas SR;
+   - categorías EXPO;
+   - notas de crédito;
+   - devoluciones;
+   - fechas excepcionales;
+   - ajustes de centavos.
+5. Retención por pago tardío existente:
+   - contado;
+   - crédito;
+   - días de gracia;
+   - períodos;
+   - porcentajes;
+   - idempotencia.
+6. Totales:
+   - comisión escala;
+   - comisión política anterior;
+   - comisión total;
+   - facturas;
+   - líneas;
+   - bases;
+   - excluidas;
+   - totales por rol y usuario.
+7. Nómina Proyectada:
+   - hojas;
+   - filas;
+   - columnas;
+   - etiquetas;
+   - fórmulas;
+   - orden;
+   - nombre de archivo;
+   - formato actual.
+
+Resultado requerido:
+
+```text
+Proyección antes de la mora global
+=
+Proyección base después de implementar la mora global
+```
+
+### Fase 2. Definir la salida oficial
+
+Proyecciones deberá producir un consolidado oficial por asesor:
+
+```text
+asesor_id
+nombre
+estado
+comisión escala
+comisión política anterior
+retención actual
+comisión base oficial
+facturas incluidas
+```
+
+La comisión base oficial será el resultado final actual de Proyecciones.
+
+### Fase 3. Crear la Proyección Oficial versionada
+
+Estados:
+
+```text
+SIMULACIÓN
+BORRADOR
+EN REVISIÓN
+LISTA PARA CIERRE
+CERRADA
+REABIERTA
+ANULADA
+```
+
+Guardar:
+
+- período;
+- rango;
+- filtros;
+- versión;
+- totales;
+- facturas;
+- productos;
+- usuarios;
+- roles;
+- escalas;
+- porcentajes;
+- comisiones;
+- retenciones actuales;
+- políticas;
+- exclusiones técnicas.
+
+### Fase 4. Unificar el saldo pendiente
+
+Crear una fuente compartida para obtener el saldo real considerando:
+
+- abonos;
+- notas de crédito;
+- notas de débito;
+- retenciones;
+- anulaciones;
+- ajustes;
+- facturas todavía no sincronizadas.
+
+### Fase 5. Calcular mora global en modo lectura
+
+Proceso:
+
+1. recibir fecha de corte;
+2. consultar facturas activas;
+3. calcular saldo;
+4. filtrar vencidas;
+5. resolver `factura.vendedor`;
+6. identificar estado del asesor;
+7. clasificar histórica o corriente;
+8. calcular saldo × 1%;
+9. agrupar por factura, cliente y asesor.
+
+Esta fase no modificará comisiones ni creará deuda oficial.
+
+### Fase 6. Resolver la cartera histórica
+
+Universo inicial:
+
+```text
+fecha_emision < 2026-12-01
+```
+
+Registrar la decisión de incorporar o no incorporar ese universo, con sus totales y auditoría.
+
+### Fase 7. Implementar exclusiones
+
+Permitir:
+
+- factura por período;
+- cliente por período;
+- factura global;
+- cliente global;
+- alcance sobre facturas futuras;
+- revocación;
+- historial.
+
+### Fase 8. Crear la cuenta corriente del asesor
+
+Registrar movimientos de:
+
+- penalización;
+- descuento;
+- reversión;
+- ajuste;
+- pago administrativo.
+
+No depender de un único saldo editable.
+
+### Fase 9. Consolidar Proyecciones, mora y deuda
+
+```text
+comisión_base =
+    monto oficial de Proyecciones
+
+penalización_nueva =
+    mora global no excluida
+
+total_por_descontar =
+    deuda_anterior + penalización_nueva
+
+descuento_aplicado =
+    mínimo(comisión_base, total_por_descontar)
+
+comisión_final =
+    comisión_base - descuento_aplicado
+
+deuda_siguiente =
+    total_por_descontar - descuento_aplicado
+```
+
+### Fase 10. Reorganizar la pantalla
+
+Subpestañas:
+
+1. Resumen.
+2. Comisiones proyectadas.
+3. Mora global.
+4. Exclusiones.
+5. Cierre del período.
+
+La Nómina Proyectada conservará su formato.
+
+### Fase 11. Crear el borrador oficial completo
+
+Guardar en una misma versión:
+
+- resultado oficial de Proyecciones;
+- mora calculada;
+- exclusiones;
+- deuda anterior;
+- consolidado por asesor;
+- comisión final proyectada;
+- deuda siguiente proyectada.
+
+### Fase 12. Detectar cambios posteriores
+
+Comparar contra datos actuales:
+
+- pagos;
+- saldos;
+- notas;
+- anulaciones;
+- comisiones;
+- reversiones;
+- vendedores;
+- exclusiones.
+
+Una versión desactualizada no podrá cerrarse silenciosamente.
+
+### Fase 13. Revisar y autorizar
+
+Transiciones:
+
+```text
+BORRADOR → EN REVISIÓN → LISTA PARA CIERRE
+```
+
+Validar alcance, histórico, exclusiones, asesores inactivos, diferencias y permisos.
+
+### Fase 14. Cerrar desde la Proyección Oficial
+
+El cierre tomará exactamente la comisión congelada.
+
+Dentro de una transacción:
+
+1. bloquear período y proyección;
+2. verificar versión y estado;
+3. impedir doble cierre;
+4. tomar comisión oficial;
+5. tomar mora, exclusiones y deuda;
+6. registrar penalizaciones;
+7. registrar descuentos;
+8. registrar deuda siguiente;
+9. guardar comisión final;
+10. conciliar período;
+11. cerrar versión;
+12. registrar auditoría.
+
+### Fase 15. Documentos
+
+Mantener sin cambios:
+
+```text
+Nómina Proyectada actual
+```
+
+Agregar por separado:
+
+```text
+Anexo de aplicación de mora
+```
+
+### Fase 16. Reapertura y ajustes
+
+- Antes del pago: reapertura controlada con contramovimientos y nueva versión.
+- Después del pago: ajuste en un período posterior.
+
+### Fase 17. Permisos
+
+Separar permisos para simulación, borrador, exclusiones, histórico, revisión, autorización, cierre, reapertura, ajustes y auditoría.
+
+### Fase 18. Pruebas integrales
+
+Cubrir:
+
+- regresión completa de Proyecciones;
+- mora recurrente;
+- exclusiones;
+- deuda;
+- cierre;
+- idempotencia;
+- reapertura;
+- documentos.
+
+### Fase 19. Liberación gradual
+
+1. Simulación.
+2. Comparación manual.
+3. Decisión histórica.
+4. Borrador oficial sin cierre.
+5. Primer cierre controlado.
+
+---
+
+## 35. Bitácora de ejecución
+
+### 08/12/2026 - Inicio de Fase 1
+
+Acciones realizadas:
+
+1. Se revisó la infraestructura de PHPUnit.
+2. Se identificó la suite existente de reglas de comisiones.
+3. Se agregaron regresiones para:
+   - incluir únicamente cuentas cerradas sin saldo pendiente;
+   - proteger el total de nómina basado en comisiones activas y cuentas válidas;
+   - conservar la estructura y valores actuales de Nómina Proyectada;
+   - conservar títulos de hoja válidos para Excel.
+4. Las dos pruebas unitarias del formato de Nómina Proyectada finalizaron correctamente.
+5. La ejecución de las pruebas de integración fue bloqueada por la protección del proyecto porque la base configurada `profac_app_pruebas` no termina en `_testing`.
+6. No se modificó ni se utilizó destructivamente `profac_app_pruebas`.
+
+Continuación:
+
+1. Se creó la base vacía y aislada `profac_app_testing`, respetando la protección que exige el sufijo `_testing`.
+2. La suite continuó creando y eliminando únicamente bases temporales aleatorias para cada caso.
+3. Las cuatro regresiones nuevas finalizaron correctamente:
+   - cuentas cerradas sin saldo pendiente;
+   - total válido de nómina;
+   - estructura y valores de Nómina Proyectada;
+   - título de hoja compatible con Excel.
+4. Se ejecutó la suite relacionada completa:
+
+```text
+22 pruebas aprobadas
+124 aserciones
+```
+
+La suite validada incluye:
+
+- categorías y escalas;
+- resolución de precio;
+- notas de crédito;
+- fechas efectivas;
+- facturas excepcionales;
+- roles deshabilitados;
+- retención de contado;
+- retención de crédito;
+- límites de períodos de gracia;
+- normalización y consolidación de detalle de nómina;
+- formato actual de Nómina Proyectada.
+
+No se modificó código funcional de producción.
+
+Siguiente bloque de la Fase 1:
+
+> Proteger el contrato completo de respuesta de Proyecciones, identificar explícitamente el total oficial que consume la empresa y establecer una muestra de referencia del libro Excel generado.
+
+### 08/12/2026 - Ejecución de Fase 2
+
+Se trazó el consumo actual de Proyecciones y se confirmó:
+
+1. La pantalla muestra como comisión de escala la suma recalculada de `comision_proyectada`.
+2. Política Anterior se calcula posteriormente como un proceso separado.
+3. El total que consume la empresa corresponde conceptualmente a:
+
+```text
+comisión neta de escala
++ comisión de política anterior
+= comisión base oficial
+```
+
+4. `comision_proyectada_total`, obtenido de registros almacenados, se mantiene como referencia alternativa, pero no sustituye la suma recalculada que utiliza la pantalla.
+5. La Nómina Proyectada vuelve a utilizar las filas de Proyecciones y suma por rol el campo `comision_proyectada`.
+6. La Política Anterior se incorpora por separado al documento.
+
+Implementación realizada:
+
+1. Se creó el contrato `ProyeccionOficial`.
+2. El contrato consolida por usuario:
+   - roles;
+   - facturas;
+   - registros;
+   - comisión de escala bruta;
+   - retención por pago tardío;
+   - comisión de escala neta;
+   - comisión de política anterior;
+   - comisión base oficial.
+3. Se agregó el campo aditivo `oficial` a la respuesta de Proyecciones.
+4. No se modificaron ni reemplazaron los campos existentes:
+   - `data`;
+   - `excluidas`;
+   - `totales`.
+5. Mientras Política Anterior no haya sido resuelta, el contrato devuelve:
+
+```text
+estado = pendiente_politica_anterior
+comision_base_oficial = null
+```
+
+Esto impide que una proyección parcial sea interpretada como el monto final pagable.
+
+Cuando Política Anterior ha sido resuelta:
+
+```text
+estado = completo
+comision_base_oficial =
+    comision_escala_neta
+    + comision_politica_anterior
+```
+
+Validación:
+
+```text
+24 pruebas aprobadas
+151 aserciones
+```
+
+Se conservaron correctamente:
+
+- cálculos actuales;
+- reglas de comisiones;
+- retenciones;
+- notas de crédito;
+- fechas excepcionales;
+- Nómina Proyectada;
+- compatibilidad de la respuesta existente.
+
+No se modificaron fórmulas actuales de Proyecciones ni el formato de Nómina Proyectada.
+
+### 08/12/2026 - Ejecución de Fase 3
+
+Se implementó la persistencia versionada de la Proyección Oficial.
+
+Estructuras agregadas:
+
+```text
+comision_proyeccion_periodo
+comision_proyeccion_detalle
+comision_proyeccion_estado_log
+```
+
+#### Cabecera versionada
+
+Registra:
+
+- período;
+- fecha inicial y final;
+- versión consecutiva;
+- estado;
+- versión del contrato;
+- filtros;
+- resumen oficial;
+- hash del snapshot;
+- cantidades de usuarios, facturas y registros;
+- comisión de escala bruta;
+- retención por pago tardío;
+- comisión de escala neta;
+- comisión de política anterior;
+- comisión base oficial;
+- usuarios de creación, autorización y cierre;
+- fechas y observaciones.
+
+Restricción:
+
+```text
+período + versión = único
+```
+
+#### Detalle estructurado
+
+Registra:
+
+- filas incluidas de escala;
+- filas de Política Anterior;
+- exclusiones técnicas;
+- asesor;
+- rol;
+- factura;
+- producto;
+- cliente;
+- base;
+- porcentaje;
+- comisión bruta;
+- retención actual;
+- comisión neta;
+- motivo de exclusión;
+- payload original congelado.
+
+#### Historial de estados
+
+Cada transición conserva:
+
+- estado anterior;
+- estado nuevo;
+- usuario;
+- nombre del usuario;
+- fecha;
+- observación.
+
+#### Servicio transaccional
+
+Se creó `GestorProyeccionOficial`.
+
+Responsabilidades actuales:
+
+1. Crear un borrador oficial completo.
+2. Asignar una versión consecutiva por período.
+3. Generar un hash estable del snapshot.
+4. Guardar cabecera, detalle y primer estado en una transacción.
+5. Enviar el borrador a revisión.
+6. Marcar la versión lista para cierre.
+7. Devolver una versión en revisión a borrador.
+8. Rechazar transiciones no permitidas.
+
+Transiciones habilitadas en esta fase:
+
+```text
+BORRADOR → EN REVISIÓN
+EN REVISIÓN → BORRADOR
+EN REVISIÓN → LISTA PARA CIERRE
+LISTA PARA CIERRE → EN REVISIÓN
+```
+
+El cierre real no se implementó en esta fase.
+
+Una Proyección Oficial solamente puede guardarse cuando el contrato está completo y Política Anterior ha sido resuelta explícitamente. Un arreglo vacío significa que se confirmó que no existe monto de Política Anterior para los usuarios del borrador.
+
+Validaciones ejecutadas:
+
+- creación de versión 1;
+- creación de versión 2 para el mismo período;
+- unicidad período/versión;
+- hash estable aunque cambie el orden de entrada;
+- snapshot de filas de escala;
+- snapshot de exclusiones técnicas;
+- snapshot de Política Anterior;
+- totales oficiales;
+- log inicial;
+- transiciones válidas;
+- rechazo de transición inválida;
+- autorización de versión lista para cierre.
+
+Resultado:
+
+```text
+26 pruebas aprobadas
+178 aserciones
+```
+
+Durante la validación original de esta fase, la migración se ejecutó únicamente dentro de bases temporales de prueba. Su aplicación posterior sobre `profac_app` se registra en la entrada de despliegue correspondiente.
+
+### 08/12/2026 - Ejecución de Fase 4
+
+Se unificó la fuente utilizada para calcular el saldo pendiente real de las facturas.
+
+Durante la revisión se identificaron dos implementaciones:
+
+1. `SaldoCobro`, utilizada por correos de cobro y otros consumidores.
+2. Una fórmula duplicada dentro de Cartera de Cobros.
+
+La fórmula de Cartera de Cobros no descontaba los pagos activos de `pago_venta` cuando una factura todavía no tenía un registro en `aplicacion_pagos`. Esto podía provocar que una factura parcialmente pagada apareciera con su cargo completo en esa pantalla.
+
+Implementación realizada:
+
+1. `SaldoCobro` expone ahora una consulta común mediante:
+
+```text
+consulta(soloPendiente)
+```
+
+2. Se conservó `pendientes()` como entrada compatible para todos los consumidores existentes.
+3. La fuente común considera:
+   - únicamente facturas activas;
+   - cargo `total` para ventas normales;
+   - cargo `sub_total` para ventas exoneradas;
+   - suma de pagos activos cuando no existe aplicación de pagos;
+   - última aplicación de pagos activa por factura;
+   - corrección cuando el cargo actual difiere de `total_factura_cargo`;
+   - exclusión de cuentas cerradas y saldos no positivos cuando se solicitan únicamente pendientes.
+4. Cuando se solicita el universo completo, la consulta mantiene las facturas activas aunque estén pagadas o cerradas. Esta modalidad continúa soportando los análisis de recuperación.
+5. Cartera de Cobros dejó de construir una fórmula propia y ahora consume la misma consulta de `SaldoCobro`.
+6. Se conservaron sus datos enriquecidos de:
+   - cliente;
+   - asesor;
+   - teleasesor;
+   - gestor;
+   - fechas de emisión y vencimiento.
+7. El cálculo permanece en modo lectura y no crea ni modifica aplicaciones de pagos.
+
+Regresiones agregadas y verificadas:
+
+- factura sin aplicación de pagos y con abono parcial;
+- pago inactivo que no debe disminuir el saldo;
+- factura exonerada sin aplicación de pagos;
+- cambio del cargo después de crear la aplicación de pagos;
+- selección de la última aplicación activa;
+- cuentas cerradas y saldos pagados;
+- universo completo para recuperación;
+- ausencia de escrituras durante el cálculo.
+
+Resultado de la suite completa de Cartera de Cobros:
+
+```text
+35 pruebas aprobadas
+292 aserciones
+```
+
+Resultado de la regresión relacionada de Proyecciones y Fases 1 a 3:
+
+```text
+22 pruebas aprobadas
+167 aserciones
+```
+
+No se modificaron:
+
+- las fórmulas de Proyecciones;
+- la Proyección Oficial versionada;
+- el formato de Nómina Proyectada;
+- los datos de `profac_app_pruebas`.
+
+La fuente común `SaldoCobro` queda preparada para ser consumida por la Fase 5, que calculará la mora global en modo lectura.
+
+### 08/12/2026 - Configuración y migración sobre `profac_app`
+
+Por instrucción del responsable del proyecto:
+
+1. El entorno normal de la aplicación se cambió de `profac_app_pruebas` a `profac_app`.
+2. Las pruebas automatizadas continuarán utilizando exclusivamente `profac_app_testing` y sus bases temporales.
+3. Se limpió la caché de configuración antes de verificar la conexión.
+4. Se confirmó que Laravel reportaba 182 migraciones pendientes en `profac_app`, incluyendo migraciones iniciales de tablas ya existentes.
+5. Para evitar intentar recrear o alterar de forma masiva la estructura existente, no se ejecutó `artisan migrate` de forma general.
+6. Se verificó previamente que no existieran las tablas:
+   - `comision_proyeccion_periodo`;
+   - `comision_proyeccion_detalle`;
+   - `comision_proyeccion_estado_log`.
+7. Se aplicó únicamente la migración:
+
+```text
+2026_12_08_000001_create_comision_proyeccion_oficial_tables
+```
+
+8. La migración finalizó correctamente.
+9. Se confirmó que las tres tablas existen en `profac_app`.
+
+Para futuras migraciones deberá mantenerse la ejecución dirigida mientras no se regularice el historial completo de la tabla `migrations` de `profac_app`.
+
+### 08/12/2026 - Auditoría integral de Fases 1 a 4
+
+Se revisaron nuevamente:
+
+- las reglas protegidas de Proyecciones;
+- el formato de Nómina Proyectada;
+- el contrato de salida oficial;
+- la persistencia versionada;
+- los modelos y relaciones;
+- las transiciones previas al cierre;
+- la migración aplicada en `profac_app`;
+- la fuente unificada de saldo;
+- la integración de Cartera de Cobros.
+
+#### Corrección encontrada
+
+El hash del snapshot debía ser estable aunque las filas equivalentes llegaran en distinto orden.
+
+Se encontró que:
+
+- los roles de un mismo usuario conservaban el orden de entrada;
+- usuarios con el mismo nombre no tenían un desempate determinista.
+
+Esto podía producir hashes diferentes para snapshots funcionalmente iguales.
+
+Se corrigió el contrato para:
+
+1. ordenar usuarios por nombre y luego por identificador;
+2. ordenar roles por identificador;
+3. conservar el mismo resultado al invertir el orden de las filas.
+
+Se agregaron regresiones específicas para:
+
+- usuarios con el mismo nombre;
+- usuarios con varios roles;
+- filas invertidas;
+- hash estable con roles en diferente orden.
+
+#### Cobertura adicional de Fase 2
+
+Se agregó una prueba de integración sobre la respuesta real de Proyecciones.
+
+La prueba confirma que:
+
+- `data` se conserva;
+- `excluidas` se conserva;
+- `totales` se conserva;
+- `oficial` se agrega sin reemplazar los campos anteriores;
+- el total oficial permanece pendiente mientras Política Anterior no haya sido resuelta.
+
+#### Validación sobre `profac_app`
+
+La verificación fue únicamente de lectura.
+
+Resultados:
+
+```text
+facturas activas: 30,365
+filas devueltas por consulta completa: 30,365
+facturas distintas en consulta completa: 30,365
+saldos pendientes: 2,529
+facturas distintas con saldo pendiente: 2,529
+saldo pendiente mínimo: L 0.01
+```
+
+Esto confirma que la consulta común no duplica facturas en los datos actuales.
+
+También se verificó:
+
+- `comision_proyeccion_periodo` existe;
+- `comision_proyeccion_detalle` existe;
+- `comision_proyeccion_estado_log` existe;
+- el índice único `período + versión` contiene sus dos columnas;
+- existen las seis llaves foráneas esperadas;
+- la migración oficial figura ejecutada en el lote 4.
+
+No se crearon proyecciones durante la auditoría y no se ejecutaron pruebas automatizadas sobre `profac_app`.
+
+#### Resultado final
+
+Todas las regresiones de las Fases 1 a 4 se ejecutaron juntas sobre el entorno aislado:
+
+```text
+59 pruebas aprobadas
+469 aserciones
+```
+
+Resultado de la auditoría:
+
+```text
+Fase 1: correcta
+Fase 2: correcta y con integración protegida
+Fase 3: correcta después de normalizar el orden del snapshot
+Fase 4: correcta sobre pruebas y datos reales en modo lectura
+```
+
+### 08/12/2026 - Ejecución de Fase 5
+
+Se implementó el cálculo de mora global en modo estrictamente de lectura mediante:
+
+```text
+CalculadorMoraGlobalComisiones
+```
+
+El servicio recibe obligatoriamente:
+
+1. fecha de corte;
+2. porcentaje;
+3. fecha de corte histórico.
+
+No utiliza valores implícitos para estos parámetros, de manera que posteriormente puedan provenir de una configuración versionada.
+
+#### Reglas implementadas
+
+1. Utiliza `SaldoCobro` como única fuente del saldo pendiente.
+2. Considera únicamente facturas activas con saldo positivo.
+3. Una factura se considera vencida cuando:
+
+```text
+fecha_vencimiento < fecha_corte
+```
+
+Una factura cuyo vencimiento sea igual a la fecha de corte todavía no entra en mora para ese corte.
+
+4. El responsable siempre se obtiene de:
+
+```text
+factura.vendedor
+```
+
+5. El estado actual del asesor se obtiene de `users.estado_id`:
+   - `1`: activo;
+   - cualquier otro valor: inactivo;
+   - usuario inexistente o vendedor vacío: no encontrado y requiere revisión.
+6. La cartera se clasifica por fecha de emisión:
+
+```text
+fecha_emision < fecha_corte_historico = histórica
+fecha_emision >= fecha_corte_historico = corriente
+```
+
+7. La penalización se calcula por factura:
+
+```text
+penalización = redondear(saldo × porcentaje / 100, 2)
+```
+
+8. Primero se redondea cada factura y después se agregan los resultados.
+9. El resultado se agrupa por:
+   - factura;
+   - cliente dentro del asesor histórico;
+   - asesor histórico.
+10. Los asesores inactivos se conservan dentro del cálculo.
+11. Las facturas vencidas sin asesor, con usuario inexistente o sin fecha de emisión se mantienen visibles como casos que requieren revisión.
+12. Las facturas sin fecha de vencimiento no se clasifican silenciosamente como vencidas; se reportan como incidencia técnica.
+
+#### Contrato de salida
+
+El resultado contiene:
+
+```text
+contrato_version
+modo = lectura
+parametros
+resumen
+incidencias
+por_asesor
+por_cliente
+detalle
+```
+
+El resumen separa:
+
+- cartera histórica;
+- cartera corriente;
+- cartera sin clasificar;
+- asesores activos;
+- asesores inactivos;
+- asesores no encontrados;
+- saldo total en mora;
+- penalización potencial.
+
+Esta fase no:
+
+- autoriza la cartera histórica;
+- aplica exclusiones;
+- modifica comisiones;
+- crea deuda del asesor;
+- guarda snapshots;
+- genera movimientos;
+- ejecuta cierres.
+
+#### Pruebas agregadas
+
+Se verificó:
+
+- factura histórica;
+- factura corriente;
+- vencimiento igual al corte;
+- factura no vencida;
+- factura pagada;
+- factura anulada;
+- asesor activo;
+- asesor inactivo;
+- vendedor inexistente;
+- factura sin vendedor;
+- factura sin fecha de emisión;
+- factura sin fecha de vencimiento;
+- saldo obtenido de pago directo sin aplicación de pagos;
+- redondeo por factura;
+- agrupación por cliente y asesor;
+- rechazo de fechas inválidas;
+- rechazo de porcentajes inválidos;
+- ausencia de escrituras durante el cálculo.
+
+Resultado conjunto de las Fases 1 a 5:
+
+```text
+62 pruebas aprobadas
+505 aserciones
+```
+
+#### Simulación de lectura sobre `profac_app`
+
+Parámetros:
+
+```text
+fecha de corte: 2026-12-08
+porcentaje: 1%
+corte histórico: 2026-12-01
+```
+
+Resultado potencial:
+
+```text
+facturas vencidas: 1,948
+clientes: 288
+asesores: 25
+saldo total en mora: L 15,177,641.24
+penalización potencial: L 151,776.69
+```
+
+Clasificación:
+
+```text
+histórica:
+    1,929 facturas
+    saldo L 15,077,452.74
+    penalización L 150,774.80
+
+corriente:
+    19 facturas
+    saldo L 100,188.50
+    penalización L 1,001.89
+```
+
+Estado de asesores:
+
+```text
+activos: 13
+inactivos: 12
+no encontrados: 0
+```
+
+No se encontraron facturas pendientes:
+
+- sin fecha de vencimiento;
+- sin fecha de emisión;
+- sin vendedor;
+- con vendedor inexistente.
+
+La simulación no guardó información en `profac_app`. El bloque histórico permanece únicamente como cálculo potencial hasta que la Fase 6 registre la decisión de incorporarlo o no incorporarlo.
+
+### 08/12/2026 - Ejecución de Fase 6
+
+Se implementó el registro versionado e inmutable de la decisión sobre la cartera histórica.
+
+#### Estructuras agregadas
+
+```text
+comision_mora_historica_decision
+comision_mora_historica_decision_detalle
+```
+
+La cabecera registra:
+
+- fecha de cálculo;
+- fecha de corte histórico;
+- porcentaje;
+- versión;
+- decisión;
+- hash del universo;
+- cantidad de facturas;
+- cantidad de clientes;
+- cantidad de asesores;
+- saldo histórico;
+- penalización potencial;
+- penalización incorporada;
+- usuario decisor;
+- nombre congelado del usuario;
+- motivo obligatorio;
+- fechas de creación.
+
+El detalle congela por factura:
+
+- factura;
+- cliente;
+- asesor histórico;
+- estado del asesor;
+- fecha de emisión;
+- fecha de vencimiento;
+- días de mora;
+- saldo;
+- porcentaje;
+- penalización;
+- indicador de incorporación;
+- indicador de revisión;
+- payload completo del cálculo original.
+
+#### Decisiones permitidas
+
+```text
+incorporar
+no_incorporar
+```
+
+Cuando se decide incorporar:
+
+```text
+penalización incorporada = penalización potencial histórica
+```
+
+Cuando se decide no incorporar:
+
+```text
+penalización incorporada = 0
+```
+
+Esta decisión afecta únicamente al bloque:
+
+```text
+fecha_emision < fecha_corte_historico
+```
+
+La cartera corriente no forma parte del snapshot de decisión histórica.
+
+#### Versionamiento e inmutabilidad
+
+La combinación:
+
+```text
+fecha_corte_historico + versión
+```
+
+es única.
+
+No existe una operación para editar una decisión ya registrada. Si posteriormente se autoriza un cambio:
+
+1. se conserva la versión anterior;
+2. se vuelve a calcular el universo;
+3. se registra una nueva versión;
+4. la versión más reciente pasa a ser la decisión vigente.
+
+Una versión idéntica en datos y decisión es rechazada para evitar duplicados sin contenido nuevo.
+
+El hash incluye:
+
+- parámetros;
+- decisión;
+- resumen histórico;
+- detalle histórico completo.
+
+#### Servicio agregado
+
+Se creó:
+
+```text
+GestorDecisionMoraHistorica
+```
+
+Responsabilidades:
+
+1. validar decisión;
+2. validar usuario;
+3. exigir motivo;
+4. ejecutar el cálculo de Fase 5;
+5. aislar únicamente la cartera histórica;
+6. calcular hash;
+7. asignar versión;
+8. guardar cabecera y detalle dentro de una transacción;
+9. consultar la decisión vigente.
+
+El servicio no:
+
+- modifica facturas;
+- modifica aplicaciones de pagos;
+- modifica pagos;
+- crea deuda del asesor;
+- descuenta comisiones;
+- cierra períodos.
+
+#### Validación
+
+Se verificó:
+
+- decisión de incorporar;
+- decisión de no incorporar;
+- versión 1;
+- versión 2;
+- conservación de la versión anterior;
+- penalización potencial;
+- penalización incorporada;
+- detalle exclusivo de facturas históricas;
+- asesor activo;
+- asesor inactivo;
+- usuario y nombre de autorización;
+- motivo obligatorio;
+- rechazo de usuario inexistente;
+- rechazo de decisión inválida;
+- rechazo de versión idéntica;
+- ausencia de cambios en las tablas fuente.
+
+Resultado conjunto de Fases 1 a 6:
+
+```text
+65 pruebas aprobadas
+531 aserciones
+```
+
+#### Aplicación sobre `profac_app`
+
+Se aplicó únicamente la migración:
+
+```text
+2026_12_08_000002_create_comision_mora_historica_decision_tables
+```
+
+Se confirmó:
+
+- tabla de decisión creada;
+- tabla de detalle creada;
+- índice único de corte y versión con sus dos columnas;
+- dos llaves foráneas;
+- cero decisiones guardadas;
+- cero detalles guardados.
+
+No se registró una decisión real durante esta fase.
+
+Los valores calculados en la Fase 5 continúan siendo potenciales hasta que un usuario autorizado elija explícitamente:
+
+```text
+incorporar
+```
+
+o:
+
+```text
+no_incorporar
+```
+
+### 08/12/2026 - Ejecución de Fase 7
+
+Se implementaron las exclusiones de mora globales y por período, con revocación e historial.
+
+#### Modalidades disponibles
+
+```text
+factura global
+cliente global
+factura por período
+cliente por período
+```
+
+Toda exclusión requiere:
+
+- usuario válido;
+- motivo obligatorio;
+- objeto existente;
+- alcance válido;
+- período válido cuando corresponda.
+
+#### Estructuras agregadas
+
+```text
+comision_mora_exclusion
+comision_mora_exclusion_factura
+comision_mora_exclusion_log
+```
+
+La cabecera registra:
+
+- alcance;
+- tipo de objeto;
+- período;
+- factura;
+- cliente;
+- aplicación sobre facturas futuras;
+- cantidad de facturas congeladas;
+- estado;
+- clave activa única;
+- motivo;
+- usuario creador;
+- usuario revocador;
+- fecha y motivo de revocación.
+
+La tabla de facturas congeladas se utiliza para las exclusiones globales de cliente que no deben alcanzar facturas futuras.
+
+El historial registra:
+
+- creación;
+- revocación;
+- usuario;
+- nombre del usuario;
+- motivo;
+- payload del estado de la exclusión.
+
+#### Exclusión global de factura
+
+Excluye una factura específica en todos los cálculos posteriores mientras permanezca activa.
+
+No afecta otras facturas del mismo cliente.
+
+#### Exclusión de factura por período
+
+Excluye una factura únicamente para el período indicado.
+
+En períodos posteriores vuelve a participar, salvo que exista otra exclusión aplicable.
+
+#### Exclusión de cliente por período
+
+Excluye todas las facturas vencidas del cliente dentro del período indicado.
+
+La exclusión se evalúa dinámicamente mientras el período permanezca abierto.
+
+#### Exclusión global de cliente
+
+Permite decidir si incluye facturas futuras.
+
+##### Sin facturas futuras
+
+Al crear la exclusión:
+
+1. se obtienen las facturas existentes del cliente;
+2. se congelan sus identificadores;
+3. solamente esas facturas quedan cubiertas;
+4. las facturas creadas posteriormente no se excluyen.
+
+##### Con facturas futuras
+
+La exclusión se aplica dinámicamente por cliente.
+
+Toda factura actual o futura del cliente queda cubierta mientras la exclusión permanezca activa.
+
+#### Prevención de duplicados
+
+Cada exclusión activa genera una clave única compuesta conceptualmente por:
+
+```text
+alcance + tipo + período + objeto
+```
+
+La base de datos impide dos exclusiones activas equivalentes incluso ante solicitudes simultáneas.
+
+Al revocar una exclusión, la clave activa se libera y permite crear una nueva exclusión futura conservando el historial anterior.
+
+#### Revocación
+
+Una exclusión:
+
+- no se elimina;
+- cambia de `activa` a `revocada`;
+- registra usuario;
+- registra fecha;
+- exige motivo;
+- agrega un evento al historial.
+
+Una exclusión ya revocada no puede revocarse nuevamente.
+
+#### Períodos cerrados
+
+No se permite:
+
+- crear exclusiones por período;
+- revocar exclusiones por período;
+
+cuando exista una Proyección Oficial cerrada para ese período.
+
+Las exclusiones globales pueden revocarse posteriormente porque la revocación afecta cálculos futuros y no modifica snapshots históricos ya congelados.
+
+#### Aplicación al cálculo
+
+El servicio `GestorExclusionesMora` recibe el resultado de la Fase 5 y:
+
+1. consulta exclusiones activas globales;
+2. consulta exclusiones activas del período;
+3. identifica coincidencias por factura o cliente;
+4. permite múltiples motivos coincidentes;
+5. conserva la penalización original;
+6. calcula penalización excluida;
+7. calcula penalización autorizada;
+8. actualiza los resúmenes por asesor y cliente.
+
+Por factura se agregan:
+
+```text
+excluida
+exclusion_ids
+exclusiones
+penalizacion_excluida
+penalizacion_autorizada
+```
+
+Fórmula:
+
+```text
+si la factura está excluida:
+    penalización autorizada = 0
+
+si no está excluida:
+    penalización autorizada = penalización calculada
+```
+
+Esta fase continúa en modo de simulación. Aplicar una exclusión al cálculo no crea deuda ni descuentos.
+
+#### Validación
+
+Se verificó:
+
+- factura global;
+- cliente global sin facturas futuras;
+- cliente global con facturas futuras;
+- factura por período;
+- cliente por período;
+- congelamiento de facturas existentes;
+- factura creada después de la exclusión;
+- superposición de exclusiones;
+- suma excluida;
+- suma autorizada;
+- agrupación por asesor;
+- agrupación por cliente;
+- revocación;
+- historial de creación y revocación;
+- rechazo de duplicados;
+- unicidad bajo concurrencia;
+- bloqueo de período cerrado.
+
+Resultado conjunto de Fases 1 a 7:
+
+```text
+68 pruebas aprobadas
+552 aserciones
+```
+
+#### Aplicación sobre `profac_app`
+
+Se aplicó únicamente:
+
+```text
+2026_12_08_000003_create_comision_mora_exclusion_tables
+```
+
+Se confirmó:
+
+- tres tablas creadas;
+- clave única activa;
+- cinco llaves foráneas;
+- cero exclusiones;
+- cero facturas congeladas;
+- cero eventos de historial.
+
+No se creó ninguna exclusión real durante la implementación.
+
+### 08/12/2026 - Ejecución de Fase 8
+
+Se implementó la cuenta corriente de deuda del asesor como un libro mayor inmutable.
+
+#### Estructura agregada
+
+```text
+comision_asesor_deuda_movimiento
+```
+
+Cada movimiento registra:
+
+- asesor;
+- nombre congelado del asesor;
+- estado del asesor;
+- período;
+- tipo;
+- naturaleza;
+- monto;
+- saldo anterior;
+- saldo posterior;
+- tipo e identificador de referencia;
+- clave de idempotencia;
+- movimiento de origen;
+- usuario que registra;
+- nombre del usuario;
+- motivo;
+- fecha del movimiento.
+
+#### Tipos de movimiento
+
+```text
+penalizacion
+descuento_aplicado
+ajuste
+reversion
+pago_administrativo
+```
+
+#### Naturalezas
+
+```text
+cargo
+abono
+```
+
+Fórmula:
+
+```text
+cargo:
+    saldo posterior = saldo anterior + monto
+
+abono:
+    saldo posterior = saldo anterior - monto
+```
+
+#### Penalización
+
+Una penalización aumenta la deuda.
+
+La misma mora puede generar una penalización nueva en períodos posteriores utilizando una clave diferente por cierre o versión.
+
+Esto permite la recurrencia mensual confirmada por el negocio.
+
+#### Descuento aplicado
+
+El descuento aplicado disminuye la deuda.
+
+Un descuento ordinario no puede superar la deuda disponible del asesor.
+
+Esta regla es consistente con:
+
+```text
+descuento aplicado =
+    mínimo(comisión disponible, deuda total)
+```
+
+#### Pago administrativo
+
+Registra un pago directo del asesor hacia la empresa.
+
+También se maneja como abono y no puede superar la deuda disponible.
+
+#### Ajustes
+
+Un ajuste puede ser:
+
+- cargo;
+- abono.
+
+Requiere referencia, usuario y motivo.
+
+Los ajustes no modifican movimientos anteriores.
+
+#### Reversiones
+
+Una reversión:
+
+1. referencia el movimiento original;
+2. utiliza la naturaleza contraria;
+3. conserva el movimiento original;
+4. crea un contramovimiento;
+5. es idempotente;
+6. solamente puede existir una por movimiento original.
+
+No se permite revertir una reversión.
+
+Si una corrección autorizada supera la deuda actual, el libro puede quedar con saldo negativo.
+
+Este saldo negativo representa un crédito contable a favor del asesor, no una comisión mensual negativa. La Fase 9 deberá tratar:
+
+```text
+deuda anterior = máximo(saldo de cuenta, 0)
+crédito anterior = máximo(-saldo de cuenta, 0)
+```
+
+#### Idempotencia
+
+Cada movimiento requiere una clave única.
+
+Si se repite exactamente la misma operación con la misma clave:
+
+- se devuelve el movimiento existente;
+- no se duplica el cargo o abono.
+
+Si la misma clave se intenta utilizar con datos diferentes:
+
+- la operación se rechaza.
+
+La base de datos también protege:
+
+- unicidad de la clave de idempotencia;
+- una sola reversión por movimiento de origen.
+
+#### Concurrencia
+
+Antes de registrar un movimiento se bloquea la fila del asesor.
+
+Esto serializa los movimientos de una misma cuenta y evita que dos operaciones calculen el mismo saldo anterior.
+
+#### Asesores inactivos
+
+La cuenta corriente acepta asesores inactivos.
+
+Se conserva:
+
+- identificador;
+- nombre;
+- estado al momento del movimiento.
+
+El hecho de que el asesor esté inactivo no elimina ni perdona la deuda.
+
+#### Servicio agregado
+
+Se creó:
+
+```text
+CuentaCorrienteAsesor
+```
+
+Responsabilidades:
+
+- registrar penalización;
+- registrar descuento;
+- registrar pago administrativo;
+- registrar ajuste;
+- registrar reversión;
+- obtener saldo actual;
+- obtener estado de cuenta completo.
+
+La cuenta no depende de un campo editable de saldo. El saldo se obtiene de la suma de todos los cargos y abonos.
+
+#### Validación
+
+Se verificó:
+
+- asesor activo;
+- asesor inactivo;
+- penalización recurrente en dos períodos;
+- descuento aplicado;
+- pago administrativo;
+- ajuste de cargo;
+- ajuste de abono;
+- reversión;
+- conservación del movimiento original;
+- idempotencia;
+- conflicto de clave;
+- rechazo de pago mayor a la deuda;
+- rechazo de reversión de reversión;
+- crédito contable excepcional;
+- saldo anterior y posterior.
+
+Resultado conjunto de Fases 1 a 8:
+
+```text
+72 pruebas aprobadas
+576 aserciones
+```
+
+#### Aplicación sobre `profac_app`
+
+Se aplicó únicamente:
+
+```text
+2026_12_08_000004_create_comision_asesor_deuda_movimiento_table
+```
+
+Se confirmó:
+
+- tabla creada;
+- dos índices únicos;
+- dos llaves foráneas;
+- cero movimientos registrados.
+
+No se creó deuda real durante esta fase.
+
+### 08/12/2026 - Ejecución de Fase 9
+
+Se implementó la consolidación en modo lectura de:
+
+- Proyección Oficial;
+- mora global;
+- decisión histórica;
+- exclusiones;
+- deuda anterior;
+- crédito anterior.
+
+#### Servicio agregado
+
+```text
+ConsolidadorProyeccionMora
+```
+
+El servicio no recalcula la comisión.
+
+La comisión base se obtiene exclusivamente de:
+
+```text
+ProyeccionOficial.comision_base_oficial
+```
+
+#### Requisitos previos
+
+La consolidación se bloquea cuando:
+
+1. la Proyección Oficial no está completa;
+2. Política Anterior no está resuelta;
+3. la mora no pasó por el control de exclusiones;
+4. el período no coincide con la fecha de corte;
+5. existe cartera histórica sin decisión vigente;
+6. existe penalización autorizada sin asesor histórico;
+7. la comisión oficial es negativa.
+
+#### Decisión histórica
+
+Cuando la decisión vigente es:
+
+```text
+incorporar
+```
+
+se utiliza la penalización histórica no excluida.
+
+Cuando es:
+
+```text
+no_incorporar
+```
+
+la penalización histórica autorizada es cero.
+
+La cartera corriente continúa aplicándose automáticamente en ambos casos.
+
+#### Fórmulas por asesor
+
+Saldo previo:
+
+```text
+deuda_anterior =
+    máximo(saldo_cuenta_anterior, 0)
+
+credito_anterior =
+    máximo(-saldo_cuenta_anterior, 0)
+```
+
+Mora nueva:
+
+```text
+penalizacion_nueva_autorizada =
+    penalizacion_historica_autorizada
+    + penalizacion_corriente
+    + penalizacion_sin_clasificar
+```
+
+Aplicación del crédito:
+
+```text
+credito_aplicado_mora =
+    mínimo(credito_anterior, penalizacion_nueva_autorizada)
+
+penalizacion_despues_credito =
+    penalizacion_nueva_autorizada
+    - credito_aplicado_mora
+```
+
+Monto a descontar:
+
+```text
+total_por_descontar =
+    deuda_anterior
+    + penalizacion_despues_credito
+```
+
+Aplicación sobre comisión:
+
+```text
+descuento_aplicado =
+    mínimo(comision_base_oficial, total_por_descontar)
+
+comision_final =
+    comision_base_oficial
+    - descuento_aplicado
+```
+
+Arrastre:
+
+```text
+deuda_siguiente =
+    total_por_descontar
+    - descuento_aplicado
+
+credito_siguiente =
+    credito_anterior
+    - credito_aplicado_mora
+```
+
+La comisión final nunca queda negativa.
+
+El crédito anterior:
+
+- primero neutraliza mora nueva;
+- no aumenta automáticamente la comisión base;
+- continúa acumulado si no fue utilizado.
+
+#### Universo de asesores
+
+La consolidación incluye la unión de:
+
+1. usuarios con comisión oficial;
+2. asesores con mora;
+3. asesores con movimientos en cuenta corriente.
+
+Por lo tanto se conservan:
+
+- asesores con comisión y sin mora;
+- asesores con mora y sin comisión;
+- asesores con deuda y sin comisión;
+- asesores inactivos;
+- asesores con crédito.
+
+#### Contrato de salida
+
+El resultado contiene:
+
+```text
+contrato_version
+estado
+periodo
+fuente_comision
+decision_historica
+resumen
+por_asesor
+```
+
+Por asesor se informa:
+
+- comisión base oficial;
+- saldo de cuenta anterior;
+- deuda anterior;
+- crédito anterior;
+- penalización histórica potencial;
+- penalización histórica autorizada;
+- penalización corriente;
+- penalización excluida;
+- crédito aplicado;
+- total por descontar;
+- descuento aplicado;
+- comisión final;
+- deuda siguiente;
+- crédito siguiente;
+- facturas en mora;
+- facturas excluidas;
+- indicador de revisión.
+
+#### Precisión
+
+Se conserva la precisión de cuatro decimales de la Proyección Oficial para:
+
+- comisión base;
+- descuento aplicado;
+- comisión final.
+
+La mora y la cuenta corriente se manejan a dos decimales.
+
+Esto evita sustituir o redondear prematuramente el valor oficial de Proyecciones.
+
+#### Validación
+
+Se verificó en una integración completa:
+
+- decisión histórica de incorporar;
+- decisión histórica de no incorporar;
+- exclusión de factura;
+- deuda anterior;
+- crédito anterior;
+- crédito aplicado a mora;
+- comisión suficiente;
+- comisión insuficiente;
+- asesor sin comisión;
+- asesor inactivo;
+- arrastre de deuda;
+- arrastre de crédito;
+- comisión final igual a cero;
+- ausencia de comisión negativa;
+- ausencia de escrituras durante la consolidación;
+- bloqueo sin decisión histórica;
+- bloqueo de Proyección Oficial incompleta;
+- bloqueo de mora sin procesar por exclusiones.
+
+Ejemplo validado:
+
+```text
+comisión base oficial: L 190.00
+deuda anterior: L 90.00
+crédito anterior: L 15.00
+penalización nueva autorizada: L 4.00
+penalización excluida: L 2.00
+crédito aplicado a mora: L 1.00
+total por descontar: L 93.00
+descuento aplicado: L 71.00
+comisión final: L 119.00
+deuda siguiente: L 22.00
+crédito siguiente: L 14.00
+```
+
+Resultado conjunto de Fases 1 a 9:
+
+```text
+75 pruebas aprobadas
+613 aserciones
+```
+
+#### Estado en `profac_app`
+
+Esta fase no requirió migraciones.
+
+No se ejecutó una consolidación oficial real porque todavía no existe:
+
+- una decisión histórica autorizada;
+- una Proyección Oficial completa guardada;
+- un cierre en proceso.
+
+El servicio queda preparado para alimentar la reorganización visual de la Fase 10.
+
+### 08/12/2026 - Ejecución de Fase 10
+
+Se reorganizó la pantalla de comisiones para que **Proyecciones** sea la única pestaña principal visible.
+
+El código y los paneles heredados se conservaron internamente para no romper funciones existentes, pero ya no forman parte de la navegación principal.
+
+#### Subpestañas del flujo
+
+La pantalla ahora contiene:
+
+1. **Resumen**.
+2. **Comisiones proyectadas**.
+3. **Mora global**.
+4. **Exclusiones**.
+5. **Cierre del período**.
+
+Los filtros y los identificadores existentes de Proyecciones se conservaron. No se modificaron:
+
+- el cálculo actual de escala;
+- el cálculo de Política Anterior;
+- las exportaciones actuales;
+- el contenido de la tabla de proyecciones;
+- el formato de Nómina Proyectada.
+
+#### Simulación de mora
+
+Se agregó un endpoint de lectura:
+
+```text
+GET /comision/reporte/proyecciones/mora
+```
+
+El endpoint recibe:
+
+- fecha de corte;
+- porcentaje;
+- corte histórico por fecha de emisión;
+- asesor seleccionado, cuando existe.
+
+La respuesta utiliza directamente:
+
+- `CalculadorMoraGlobalComisiones`;
+- `GestorExclusionesMora`;
+- `CuentaCorrienteAsesor`;
+- decisión histórica vigente;
+- versión más reciente de Proyección Oficial para el período.
+
+No recalcula ni reemplaza la comisión base de Proyecciones.
+
+La interfaz muestra:
+
+- facturas vencidas;
+- saldo vencido;
+- penalización potencial;
+- penalización autorizable después de exclusiones;
+- asesores activos e inactivos;
+- decisión histórica vigente o pendiente;
+- exclusiones globales y del período;
+- deuda o crédito anterior del asesor;
+- resultado preliminar;
+- lista de requisitos para el cierre.
+
+#### Protección contra escrituras
+
+La Fase 10 permanece en modo simulación.
+
+La interfaz:
+
+- no crea una Proyección Oficial;
+- no registra una decisión histórica;
+- no crea ni revoca exclusiones;
+- no registra deuda;
+- no aplica descuentos;
+- no crea un cierre.
+
+El botón de cierre permanece deshabilitado y explica que el cierre real todavía no está habilitado.
+
+#### Validación
+
+Se verificó:
+
+- Proyecciones como única pestaña principal visible;
+- presencia de las cinco subpestañas;
+- conservación de los IDs usados por el JavaScript existente;
+- ruta de simulación registrada;
+- sintaxis PHP;
+- sintaxis JavaScript;
+- compilación de las vistas Blade;
+- respuesta real del endpoint contra `profac_app` únicamente en lectura.
+
+La simulación real al 08/12/2026 devolvió:
+
+```text
+1,948 facturas vencidas
+25 asesores
+L 151,776.69 de penalización autorizable antes de decisión histórica
+```
+
+Regresión limpia del módulo:
+
+```text
+47 pruebas aprobadas
+349 aserciones
+```
+
+Las tres pruebas visuales nuevas aportan 17 aserciones y se ejecutaron exclusivamente con `profac_app_testing`.
 

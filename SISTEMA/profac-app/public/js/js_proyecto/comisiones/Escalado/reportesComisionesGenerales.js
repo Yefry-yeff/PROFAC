@@ -3,12 +3,15 @@ var dtNomina=null, dtNominaDetalle=null, dtDetalle=null, dtRanking=null, dtRol=n
     dtFacturas=null, dtProductos=null, dtComparativo=null, dtReversiones=null;
 var dtProyecciones=null;
 var dtProyeccionesExcluidas=null;
+var dtProyMora=null;
+var dtProyExclusionesMora=null;
 var dtProyBrecha=null;
 var dtRevFacturas=null;
 var dtRevProductos=null;
 var proyeccionesDataActual=[];
 var proyeccionesExcluidasActual=[];
 var proyeccionesFiltrosActuales=null;
+var proyeccionMoraActual=null;
 var proyBrechaDataActual=[];
 var revisionFacturasDataActual=[];
 var revisionProductosDataActual=[];
@@ -56,6 +59,7 @@ $(document).ready(function(){
     $('#fpFechaFin').val(fmtDate(hoy));
     $('#proyFechaInicio').val(fmtDate(ini));
     $('#proyFechaFin').val(fmtDate(hoy));
+    $('#proyFechaCorteMora').val(fmtDate(hoy));
     $('#revFechaInicio').val(fmtDate(ini));
     $('#revFechaFin').val(fmtDate(hoy));
 
@@ -136,6 +140,7 @@ $(document).ready(function(){
     $('#btnCcExcelMasivo').on('click', descargarConciliadasMasivo);
     $('#btnProyGenerar').on('click', generarProyecciones);
     $('#btnProyLimpiar').on('click', limpiarFiltrosProyecciones);
+    $('#btnProyRecalcularMora').on('click', cargarMoraProyeccion);
     $('#btnRevGenerar').on('click', generarRevisionFacturas);
     $('#btnRevLimpiar').on('click', limpiarRevisionFacturas);
 
@@ -488,6 +493,7 @@ function generarProyecciones(){
         renderProyecciones(resp || {});
         // Auto-calcular política anterior con las mismas facturas excluidas
         autoCalcularPoliticaAnterior();
+        cargarMoraProyeccion();
     }).fail(function(xhr){
         var mensaje = (xhr.responseJSON && (xhr.responseJSON.error || xhr.responseJSON.text)) || 'No fue posible generar la proyección.';
         Swal.fire({icon:'warning',title:'Proyecciones',text:mensaje});
@@ -535,6 +541,7 @@ function renderProyecciones(resp){
     var totales = resp.totales || {};
     proyeccionesDataActual = data;
     proyeccionesExcluidasActual = excluidas;
+    window._proyeccionOficialActual = resp.oficial || null;
 
     $('#proyEmptyState').hide();
     $('#proyInfo').show();
@@ -551,6 +558,8 @@ function renderProyecciones(resp){
     $('#resumenComisionTotal').text(fmtMoney(window._comisionEscalaActual)); // se actualizará al cargar pol. anterior
     $('#proyRetencionMora').text(fmtMoney(totales.retencion_mora_total || 0));
     $('#proyExcluidas').text(totales.facturas_excluidas || 0);
+    $('#proyFechaCorteMora').val(proyeccionesFiltrosActuales ? proyeccionesFiltrosActuales.fechaFin : '');
+    actualizarResumenFase10();
 
     $('#proyTableWrap').show();
 
@@ -799,6 +808,7 @@ function limpiarFiltrosProyecciones(){
     var hoy=new Date(),ini=new Date(hoy.getFullYear(),hoy.getMonth(),1);
     $('#proyFechaInicio').val(fmtDate(ini));
     $('#proyFechaFin').val(fmtDate(hoy));
+    $('#proyFechaCorteMora').val(fmtDate(hoy));
     $('#proyUsuario').val(null).trigger('change');
     $('#proyRol').val(null).trigger('change');
 
@@ -829,6 +839,8 @@ function limpiarFiltrosProyecciones(){
     $('#proyBrechaTipo').val('all');
     proyeccionesDataActual = [];
     proyeccionesExcluidasActual = [];
+    proyeccionMoraActual = null;
+    window._proyeccionOficialActual = null;
     proyBrechaDataActual = [];
 
     if(dtProyecciones){
@@ -842,6 +854,24 @@ function limpiarFiltrosProyecciones(){
         dtProyeccionesExcluidas = null;
         $('#dtProyeccionesExcluidas tbody').empty();
     }
+
+    if(dtProyMora){
+        dtProyMora.destroy();
+        dtProyMora = null;
+        $('#dtProyMora tbody').empty();
+    }
+
+    if(dtProyExclusionesMora){
+        dtProyExclusionesMora.destroy();
+        dtProyExclusionesMora = null;
+        $('#dtProyExclusionesMora tbody').empty();
+    }
+    $('#proyWorkflowSummary,#proyMoraKpis,#proyMoraTableWrap,#proyExclusionesMoraWrap').hide();
+    $('#proyExclusionesMoraEmpty').show();
+    $('#proyMoraStatus').removeClass('alert-danger alert-warning alert-success')
+        .addClass('alert-secondary')
+        .text('Genere una proyección para calcular la mora global al cierre del período.');
+    actualizarResumenFase10();
 
     if(dtProyBrecha){
         dtProyBrecha.destroy();
@@ -867,6 +897,14 @@ function autoCalcularPoliticaAnterior() {
     _actualizarResumenTotal();
 
     if (!Array.isArray(proyeccionesExcluidasActual) || !proyeccionesExcluidasActual.length) {
+        window.politicaAnteriorTotalesActual = {
+            base_comisionable: 0,
+            comision_no_miselaneo: 0,
+            comision_miselanea: 0,
+            total_comision: 0,
+            facturas_elegibles: 0
+        };
+        actualizarResumenFase10();
         return;
     }
 
@@ -875,7 +913,17 @@ function autoCalcularPoliticaAnterior() {
     var filasPol     = filtrarExcluidasPoliticaAnterior(proyeccionesExcluidasActual, usuarioFiltro);
     filasPol         = deduplicarFilasPoliticaAnteriorPorFactura(filasPol);
 
-    if (!filasPol.length) return;
+    if (!filasPol.length) {
+        window.politicaAnteriorTotalesActual = {
+            base_comisionable: 0,
+            comision_no_miselaneo: 0,
+            comision_miselanea: 0,
+            total_comision: 0,
+            facturas_elegibles: 0
+        };
+        actualizarResumenFase10();
+        return;
+    }
 
     var facturaIds = Array.from(new Set(
         filasPol.map(function(r){ return parseInt(r.factura_id || 0, 10); }).filter(function(id){ return id > 0; })
@@ -947,6 +995,192 @@ function _actualizarResumenTotal() {
     $('#resumenComisionEscala').text(fmtMoney(comisionEscala));
     $('#resumenComisionPolitica').text(fmtMoney(comisionPol));
     $('#resumenComisionTotal').text(fmtMoney(total));
+    actualizarResumenFase10();
+}
+
+function cargarMoraProyeccion(){
+    var filtros = proyeccionesFiltrosActuales || getFiltrosProyecciones();
+    var fechaCorte = normalizeDateInput($('#proyFechaCorteMora').val() || filtros.fechaFin || '');
+    var corteHistorico = normalizeDateInput($('#proyCorteHistorico').val());
+    var porcentaje = parseFloat($('#proyPorcentajeMora').val() || 0);
+
+    if(!fechaCorte || !corteHistorico || porcentaje <= 0){
+        Swal.fire({
+            icon:'warning',
+            title:'Parámetros de mora',
+            text:'Indique fecha de corte, corte histórico y un porcentaje mayor que cero.'
+        });
+        return;
+    }
+
+    $('#proyMoraStatus').removeClass('alert-danger alert-warning alert-success alert-secondary')
+        .addClass('alert-info')
+        .html('<i class="fa fa-spinner fa-spin mr-1"></i> Calculando cartera vencida y exclusiones...');
+
+    $.getJSON('/comision/reporte/proyecciones/mora', {
+        fecha_corte: fechaCorte,
+        fecha_corte_historico: corteHistorico,
+        porcentaje: porcentaje,
+        usuario_id: filtros.usuario_id || ''
+    }, function(resp){
+        proyeccionMoraActual = resp || {};
+        renderMoraProyeccion(proyeccionMoraActual);
+        actualizarResumenFase10();
+    }).fail(function(xhr){
+        proyeccionMoraActual = null;
+        var mensaje = (xhr.responseJSON && (xhr.responseJSON.message || xhr.responseJSON.error))
+            || 'No fue posible calcular la mora global.';
+        $('#proyMoraStatus').removeClass('alert-info alert-warning alert-success')
+            .addClass('alert-danger')
+            .text(mensaje);
+        actualizarResumenFase10();
+    });
+}
+
+function renderMoraProyeccion(resp){
+    var mora = resp.mora || {};
+    var resumen = mora.resumen || {};
+    var asesores = Array.isArray(mora.por_asesor) ? mora.por_asesor : [];
+    var exclusiones = Array.isArray(resp.exclusiones) ? resp.exclusiones : [];
+    var decision = resp.decision_historica || null;
+
+    $('#proyMoraFacturas').text(resumen.facturas_vencidas || 0);
+    $('#proyMoraSaldo').text(fmtMoney(resumen.saldo_mora_total || 0));
+    $('#proyMoraPotencial').text(fmtMoney(resumen.penalizacion_total || 0));
+    $('#proyMoraAutorizada').text(fmtMoney(resumen.penalizacion_autorizada || 0));
+    $('#proyMoraKpis,#proyMoraTableWrap').show();
+
+    var mensajeDecision = decision
+        ? 'Decisión histórica v' + decision.version + ': '
+            + (decision.decision === 'incorporar' ? 'incorporar al descuento' : 'no incorporar al descuento') + '.'
+        : 'La mora histórica todavía no tiene una decisión registrada; el cierre permanece bloqueado.';
+    $('#proyMoraStatus')
+        .removeClass('alert-info alert-danger alert-secondary alert-success alert-warning')
+        .addClass(decision ? 'alert-success' : 'alert-warning')
+        .html('<strong>Simulación recurrente mensual.</strong> ' + esc(mensajeDecision));
+
+    if(dtProyMora){
+        dtProyMora.destroy();
+        $('#dtProyMora tbody').empty();
+    }
+    dtProyMora = $('#dtProyMora').DataTable({
+        data: asesores,
+        processing:false,
+        serverSide:false,
+        searching:true,
+        paging:true,
+        pageLength:10,
+        scrollX:true,
+        language:lang(),
+        order:[[0,'asc']],
+        columns:[
+            {data:'asesor_nombre',render:function(d){return '<strong>'+esc(d || 'Sin asesor')+'</strong>';}},
+            {data:'estado_asesor',render:function(d){
+                var estado = String(d || 'no_encontrado');
+                var activo = estado === 'activo';
+                return '<span class="badge '+(activo?'badge-success':'badge-secondary')+'">'
+                    + esc(estado === 'no_encontrado' ? 'No encontrado' : (activo ? 'Activo' : 'Inactivo'))+'</span>';
+            }},
+            {data:'facturas',className:'text-right'},
+            {data:'clientes',className:'text-right'},
+            {data:'saldo_mora',className:'text-right',render:function(d){return fmtMoney(d || 0);}},
+            {data:'penalizacion',className:'text-right',render:function(d){return fmtMoney(d || 0);}},
+            {data:'penalizacion_excluida',className:'text-right',render:function(d){return fmtMoney(d || 0);}},
+            {data:'penalizacion_autorizada',className:'text-right',render:function(d){return '<strong>'+fmtMoney(d || 0)+'</strong>';}}
+        ]
+    });
+
+    $('#proyExclusionesMoraEmpty').toggle(!exclusiones.length);
+    $('#proyExclusionesMoraWrap').toggle(!!exclusiones.length);
+    if(dtProyExclusionesMora){
+        dtProyExclusionesMora.destroy();
+        $('#dtProyExclusionesMora tbody').empty();
+    }
+    if(exclusiones.length){
+        dtProyExclusionesMora = $('#dtProyExclusionesMora').DataTable({
+            data:exclusiones,
+            processing:false,
+            serverSide:false,
+            searching:true,
+            paging:true,
+            pageLength:10,
+            language:lang(),
+            order:[[0,'asc'],[1,'asc']],
+            columns:[
+                {data:'estado',render:function(d){return '<span class="badge '+(d==='activa'?'badge-success':'badge-secondary')+'">'+esc(d || '—')+'</span>';}},
+                {data:'alcance',render:function(d){return esc(d || '—');}},
+                {data:'tipo_objeto',render:function(d){return esc(d || '—');}},
+                {data:'periodo',render:function(d){return esc(d ? String(d).substring(0,10) : 'Todos');}},
+                {data:null,render:function(_, __, r){
+                    return r.factura_id ? 'Factura #' + esc(r.factura_id) : (r.cliente_id ? 'Cliente #' + esc(r.cliente_id) : '—');
+                }},
+                {data:'aplica_facturas_futuras',render:function(d){return d ? 'Sí' : 'No';}},
+                {data:'motivo',render:function(d){return esc(d || '—');}},
+                {data:'usuario_creador_nombre',render:function(d){return esc(d || '—');}}
+            ]
+        });
+    }
+}
+
+function actualizarResumenFase10(){
+    var comisionBase = (parseFloat(window._comisionEscalaActual || 0) || 0)
+        + (parseFloat(window._comisionPolAnteriorActual || 0) || 0);
+    var tieneProyeccion = proyeccionesDataActual.length > 0 || !!window._proyeccionOficialActual;
+    var moraResp = proyeccionMoraActual || {};
+    var mora = moraResp.mora || {};
+    var resumenMora = mora.resumen || {};
+    var simulacionUsuario = moraResp.simulacion_usuario || {};
+    var decision = moraResp.decision_historica || null;
+    var politicaLista = window.politicaAnteriorTotalesActual !== null;
+    var moraLista = !!moraResp.mora;
+    var penalizacion = simulacionUsuario.penalizacion_considerada;
+    var deudaAnterior = parseFloat(simulacionUsuario.deuda_anterior || 0) || 0;
+    var creditoAnterior = parseFloat(simulacionUsuario.credito_anterior || 0) || 0;
+    var resultado = null;
+
+    if(tieneProyeccion && politicaLista && moraLista && penalizacion !== null && typeof penalizacion !== 'undefined'){
+        penalizacion = parseFloat(penalizacion || 0) || 0;
+        var moraDespuesCredito = Math.max(penalizacion - creditoAnterior, 0);
+        var deudaTotal = deudaAnterior + moraDespuesCredito;
+        var descuento = Math.min(comisionBase, deudaTotal);
+        resultado = {
+            cargo: deudaTotal,
+            comisionFinal: Math.max(comisionBase - descuento, 0),
+            pendiente: Math.max(deudaTotal - descuento, 0)
+        };
+    }
+
+    $('#proyWorkflowSummary').toggle(tieneProyeccion);
+    $('#proyFlujoComisionBase,#proyCierreComisionBase').text(fmtMoney(comisionBase));
+    $('#proyFlujoMora').text(moraLista ? fmtMoney(resumenMora.penalizacion_autorizada || 0) : 'Pendiente');
+    $('#proyFlujoDeuda').text(moraLista ? fmtMoney(deudaAnterior) : 'Pendiente');
+    $('#proyFlujoComisionFinal,#proyCierreComisionFinal').text(resultado ? fmtMoney(resultado.comisionFinal) : 'Pendiente');
+    $('#proyCierreCargo').text(resultado ? fmtMoney(resultado.cargo) : 'Pendiente');
+    $('#proyCierrePendiente').text(resultado ? fmtMoney(resultado.pendiente) : 'Pendiente');
+
+    var mensajes = [];
+    if(!tieneProyeccion) mensajes.push('Genere la proyección base.');
+    if(tieneProyeccion && !politicaLista) mensajes.push('La Política Anterior aún no está resuelta.');
+    if(!moraLista) mensajes.push('La simulación de mora aún no está disponible.');
+    if(moraLista && !decision) mensajes.push('Falta la decisión sobre la cartera histórica.');
+    if(resultado) mensajes.push('Resultado preliminar listo; no se ha guardado ni descontado ningún valor.');
+    $('#proyFlujoAviso').text(mensajes.join(' '));
+
+    var proyeccionGuardada = moraResp.proyeccion_oficial || null;
+    var checklist = [
+        {ok:tieneProyeccion,text:'Proyección calculada desde el reporte oficial'},
+        {ok:politicaLista,text:'Política Anterior calculada'},
+        {ok:moraLista,text:'Mora global y exclusiones evaluadas'},
+        {ok:!!decision,text:'Decisión histórica registrada'},
+        {ok:!!proyeccionGuardada,text:proyeccionGuardada
+            ? 'Versión oficial v'+proyeccionGuardada.version+' ('+proyeccionGuardada.estado+')'
+            : 'Versión oficial del período pendiente'}
+    ];
+    $('#proyCierreChecklist').html(checklist.map(function(item){
+        return '<div style="padding:7px 0;border-bottom:1px solid #f1f5f9;">'
+            + '<i class="fa '+(item.ok?'fa-check-circle':'fa-clock')+' mr-2" style="color:'+(item.ok?'#059669':'#d97706')+';"></i>'
+            + esc(item.text)+'</div>';
+    }).join(''));
 }
 
 function redirigirCalculoPoliticaAnterior(){

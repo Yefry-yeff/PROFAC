@@ -296,6 +296,7 @@ Route::middleware(['auth:sanctum', 'verified', 'check.password.change'])->group(
     
     Route::post('/comision/reporte/proyecciones/exportar-facturas', [ReportesComisionesGenerales::class, 'exportarFacturasProyectadasExcel']);
     Route::get('/comision/reporte/proyecciones', [ReportesComisionesGenerales::class, 'reporteProyecciones']);
+    Route::get('/comision/reporte/proyecciones/mora', [ReportesComisionesGenerales::class, 'reporteMoraProyecciones']);
     Route::post('/comision/reporte/proyecciones/exportar-excel', [ReportesComisionesGenerales::class, 'exportarProyeccionesExcel']);
     Route::post('/comision/reporte/proyecciones/exportar-excel-15', [ReportesComisionesGenerales::class, 'exportarProyeccionesExcel15']);
     Route::post('/comision/reporte/proyecciones/exportar-nomina', [ReportesComisionesGenerales::class, 'exportarProyeccionesNomina']);

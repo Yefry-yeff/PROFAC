@@ -414,8 +414,8 @@ table.dataTable tbody td { font-size: 13px; vertical-align: middle; }
             <i class="fa fa-chart-bar" style="font-size:22px;"></i>
         </div>
         <div>
-            <h4 style="margin:0;font-weight:800;font-size:18px;">Reportería de Comisiones</h4>
-            <p style="margin:0;font-size:12px;opacity:.8;">Módulo de Recursos Humanos — Análisis integral de comisiones de ventas</p>
+            <h4 style="margin:0;font-weight:800;font-size:18px;">Proyección de Comisiones</h4>
+            <p style="margin:0;font-size:12px;opacity:.8;">Fuente oficial para simular, revisar y preparar el cierre de comisiones</p>
         </div>
     </div>
     <div class="rrhh-badge-periodo" id="badgePeriodo">
@@ -427,38 +427,8 @@ table.dataTable tbody td { font-size: 13px; vertical-align: middle; }
 <div class="rrhh-tabs-wrapper">
     <ul class="rrhh-nav-tabs nav" id="rrhhTabs" role="tablist">
         <li class="nav-item">
-            <a class="nav-link active" data-toggle="tab" href="#tab-nomina" role="tab">
-                <i class="fa fa-clipboard-list"></i> Nómina
-            </a>
-        </li>
-        <li class="nav-item">
-            <a class="nav-link" data-toggle="tab" href="#tab-conciliadas" role="tab">
-                <i class="fa fa-check-circle"></i> Comisiones Conciliadas
-            </a>
-        </li>
-        <li class="nav-item">
-            <a class="nav-link" data-toggle="tab" href="#tab-proyecciones" role="tab">
+            <a class="nav-link active" data-toggle="tab" href="#tab-proyecciones" role="tab">
                 <i class="fa fa-chart-line"></i> Proyecciones
-            </a>
-        </li>
-        <li class="nav-item" style="display:none;">
-            <a class="nav-link" data-toggle="tab" href="#tab-revision-facturas" role="tab">
-                <i class="fa fa-search"></i> Revisión de Facturas
-            </a>
-        </li>
-        <li class="nav-item">
-            <a class="nav-link" data-toggle="tab" href="#tab-factura-actor" role="tab">
-                <i class="fa fa-users"></i> Factura por Actor
-            </a>
-        </li>
-        <li class="nav-item" style="display:none;">
-            <a class="nav-link" data-toggle="tab" href="#tab-cuadre-cobros" role="tab">
-                <i class="fa fa-balance-scale"></i> Cuadre Libro de Cobros
-            </a>
-        </li>
-        <li class="nav-item">
-            <a class="nav-link" data-toggle="tab" href="#tab-auditoria" role="tab" style="color:#dc2626;font-weight:700;">
-                <i class="fa fa-search-dollar"></i> Auditoría Contable
             </a>
         </li>
     </ul>
@@ -466,7 +436,7 @@ table.dataTable tbody td { font-size: 13px; vertical-align: middle; }
     <div class="tab-content rrhh-tab-content" id="rrhhTabContent">
 
         {{-- TAB 1: NÓMINA --}}
-        <div class="tab-pane fade show active" id="tab-nomina" role="tabpanel">
+        <div class="tab-pane fade" id="tab-nomina" role="tabpanel">
             <div class="filter-panel mb-4">
                 <div class="fp-title"><i class="fa fa-sliders-h"></i> Filtros de Búsqueda</div>
                 <div class="row align-items-end">
@@ -635,7 +605,7 @@ table.dataTable tbody td { font-size: 13px; vertical-align: middle; }
             </div>
         </div>
 
-        <div class="tab-pane fade" id="tab-proyecciones" role="tabpanel">
+        <div class="tab-pane fade show active" id="tab-proyecciones" role="tabpanel">
             <div class="filter-panel mb-4">
                 <div class="fp-title"><i class="fa fa-chart-line"></i> Filtros de Proyección</div>
                 <div class="row align-items-end">
@@ -673,6 +643,38 @@ table.dataTable tbody td { font-size: 13px; vertical-align: middle; }
                 </div>
             </div>
 
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:8px;margin-bottom:16px;">
+                <ul class="nav nav-pills" id="proyWorkflowTabs" role="tablist" style="gap:6px;">
+                    <li class="nav-item">
+                        <a class="nav-link active" data-toggle="tab" href="#proy-sub-resumen" role="tab">
+                            <i class="fa fa-chart-pie mr-1"></i> Resumen
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" data-toggle="tab" href="#proy-sub-comisiones" role="tab">
+                            <i class="fa fa-coins mr-1"></i> Comisiones proyectadas
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" data-toggle="tab" href="#proy-sub-mora" role="tab">
+                            <i class="fa fa-clock mr-1"></i> Mora global
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" data-toggle="tab" href="#proy-sub-exclusiones" role="tab">
+                            <i class="fa fa-ban mr-1"></i> Exclusiones
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" data-toggle="tab" href="#proy-sub-cierre" role="tab">
+                            <i class="fa fa-lock mr-1"></i> Cierre del período
+                        </a>
+                    </li>
+                </ul>
+            </div>
+
+            <div class="tab-content" id="proyWorkflowContent">
+                <div class="tab-pane fade show active" id="proy-sub-resumen" role="tabpanel">
             <div id="proyInfo" style="display:none;border-radius:10px;overflow:hidden;margin-bottom:14px;box-shadow:0 2px 8px rgba(0,0,0,.07);">
 
                 {{-- Fila 1: Escala --}}
@@ -753,6 +755,38 @@ table.dataTable tbody td { font-size: 13px; vertical-align: middle; }
                 <p>Seleccione rango y usuario para generar la <strong>Proyección Unificada</strong></p>
             </div>
 
+            <div id="proyWorkflowSummary" style="display:none;">
+                <div class="row">
+                    <div class="col-md-3 mb-3">
+                        <div style="background:#fff;border:1px solid #bfdbfe;border-radius:10px;padding:16px;height:100%;">
+                            <div class="filter-label">Comisión base proyectada</div>
+                            <strong id="proyFlujoComisionBase" style="font-size:20px;color:#1d4ed8;">L. 0.00</strong>
+                        </div>
+                    </div>
+                    <div class="col-md-3 mb-3">
+                        <div style="background:#fff;border:1px solid #fecaca;border-radius:10px;padding:16px;height:100%;">
+                            <div class="filter-label">Mora potencial autorizable</div>
+                            <strong id="proyFlujoMora" style="font-size:20px;color:#dc2626;">L. 0.00</strong>
+                        </div>
+                    </div>
+                    <div class="col-md-3 mb-3">
+                        <div style="background:#fff;border:1px solid #fde68a;border-radius:10px;padding:16px;height:100%;">
+                            <div class="filter-label">Deuda anterior del asesor</div>
+                            <strong id="proyFlujoDeuda" style="font-size:20px;color:#b45309;">L. 0.00</strong>
+                        </div>
+                    </div>
+                    <div class="col-md-3 mb-3">
+                        <div style="background:#fff;border:1px solid #bbf7d0;border-radius:10px;padding:16px;height:100%;">
+                            <div class="filter-label">Comisión preliminar</div>
+                            <strong id="proyFlujoComisionFinal" style="font-size:20px;color:#047857;">Pendiente</strong>
+                        </div>
+                    </div>
+                </div>
+                <div id="proyFlujoAviso" class="alert alert-info mb-0"></div>
+            </div>
+                </div>
+
+                <div class="tab-pane fade" id="proy-sub-comisiones" role="tabpanel">
             <div id="proyTableWrap" style="display:none;">
                 <div style="overflow-x:auto;">
                     <table id="dtProyecciones" class="table table-hover table-sm w-100">
@@ -831,6 +865,109 @@ table.dataTable tbody td { font-size: 13px; vertical-align: middle; }
                     </button>
                 </div>
                 <iframe id="iframePoliticaAnterior" src="" style="width:100%;height:90vh;border:1px solid #e2e8f0;border-radius:0 0 12px 12px;display:block;"></iframe>
+            </div>
+                </div>
+
+                <div class="tab-pane fade" id="proy-sub-mora" role="tabpanel">
+                    <div class="filter-panel mb-3">
+                        <div class="fp-title"><i class="fa fa-clock"></i> Parámetros de la simulación de mora</div>
+                        <div class="row align-items-end">
+                            <div class="col-md-3 col-sm-6 mb-2">
+                                <label class="filter-label">Fecha de corte de cartera</label>
+                                <input type="date" id="proyFechaCorteMora" class="fp-input" readonly>
+                            </div>
+                            <div class="col-md-3 col-sm-6 mb-2">
+                                <label class="filter-label">Corte histórico por emisión</label>
+                                <input type="date" id="proyCorteHistorico" class="fp-input" value="2026-12-01">
+                            </div>
+                            <div class="col-md-2 col-sm-6 mb-2">
+                                <label class="filter-label">Porcentaje</label>
+                                <input type="number" id="proyPorcentajeMora" class="fp-input" value="1" min="0.01" max="100" step="0.01">
+                            </div>
+                            <div class="col-md-4 col-sm-12 mb-2">
+                                <button type="button" class="btn-generar" id="btnProyRecalcularMora">
+                                    <i class="fa fa-sync-alt"></i> Recalcular simulación
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="proyMoraStatus" class="alert alert-secondary">
+                        Genere una proyección para calcular la mora global al cierre del período.
+                    </div>
+                    <div id="proyMoraKpis" class="row" style="display:none;">
+                        <div class="col-md-3 mb-3"><div style="border:1px solid #e2e8f0;border-radius:10px;padding:14px;"><span class="filter-label">Facturas vencidas</span><br><strong id="proyMoraFacturas">0</strong></div></div>
+                        <div class="col-md-3 mb-3"><div style="border:1px solid #e2e8f0;border-radius:10px;padding:14px;"><span class="filter-label">Saldo vencido</span><br><strong id="proyMoraSaldo">L. 0.00</strong></div></div>
+                        <div class="col-md-3 mb-3"><div style="border:1px solid #e2e8f0;border-radius:10px;padding:14px;"><span class="filter-label">Penalización potencial</span><br><strong id="proyMoraPotencial">L. 0.00</strong></div></div>
+                        <div class="col-md-3 mb-3"><div style="border:1px solid #e2e8f0;border-radius:10px;padding:14px;"><span class="filter-label">Después de exclusiones</span><br><strong id="proyMoraAutorizada">L. 0.00</strong></div></div>
+                    </div>
+                    <div id="proyMoraTableWrap" style="display:none;overflow-x:auto;">
+                        <table id="dtProyMora" class="table table-hover table-sm w-100">
+                            <thead><tr>
+                                <th>Asesor histórico</th>
+                                <th>Estado</th>
+                                <th class="text-right">Facturas</th>
+                                <th class="text-right">Clientes</th>
+                                <th class="text-right">Saldo vencido</th>
+                                <th class="text-right">Penalización potencial</th>
+                                <th class="text-right">Excluida</th>
+                                <th class="text-right">Autorizable</th>
+                            </tr></thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="tab-pane fade" id="proy-sub-exclusiones" role="tabpanel">
+                    <div class="alert alert-info">
+                        <strong>Simulación de lectura.</strong> Aquí se muestran las exclusiones globales y las del período aplicadas a la mora. En esta fase no se crean, revocan ni eliminan registros.
+                    </div>
+                    <div id="proyExclusionesMoraEmpty" class="empty-state">
+                        <i class="fa fa-ban"></i>
+                        <p>No hay una simulación cargada.</p>
+                    </div>
+                    <div id="proyExclusionesMoraWrap" style="display:none;overflow-x:auto;">
+                        <table id="dtProyExclusionesMora" class="table table-hover table-sm w-100">
+                            <thead><tr>
+                                <th>Estado</th>
+                                <th>Alcance</th>
+                                <th>Objeto</th>
+                                <th>Período</th>
+                                <th>Factura / Cliente</th>
+                                <th>Facturas futuras</th>
+                                <th>Motivo</th>
+                                <th>Registrada por</th>
+                            </tr></thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="tab-pane fade" id="proy-sub-cierre" role="tabpanel">
+                    <div class="alert alert-warning">
+                        <strong>Modo simulación:</strong> esta pantalla no crea cierres, deuda ni descuentos. El cierre real se habilitará únicamente sobre una versión oficial.
+                    </div>
+                    <div class="row">
+                        <div class="col-lg-7 mb-3">
+                            <div style="border:1px solid #e2e8f0;border-radius:10px;padding:16px;">
+                                <h6 style="font-weight:800;">Lista de preparación</h6>
+                                <div id="proyCierreChecklist"></div>
+                            </div>
+                        </div>
+                        <div class="col-lg-5 mb-3">
+                            <div style="border:1px solid #e2e8f0;border-radius:10px;padding:16px;">
+                                <h6 style="font-weight:800;">Resultado preliminar del asesor</h6>
+                                <div class="d-flex justify-content-between"><span>Comisión base</span><strong id="proyCierreComisionBase">L. 0.00</strong></div>
+                                <div class="d-flex justify-content-between"><span>Deuda + mora considerada</span><strong id="proyCierreCargo">Pendiente</strong></div>
+                                <hr>
+                                <div class="d-flex justify-content-between"><span>Comisión a pagar</span><strong id="proyCierreComisionFinal">Pendiente</strong></div>
+                                <div class="d-flex justify-content-between"><span>Saldo a trasladar</span><strong id="proyCierrePendiente">Pendiente</strong></div>
+                                <button type="button" id="btnProyPrepararCierre" class="btn btn-secondary btn-block mt-3" disabled>
+                                    <i class="fa fa-lock"></i> Cierre no habilitado en simulación
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
             </div>
 
         </div>

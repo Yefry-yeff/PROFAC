@@ -360,6 +360,166 @@ class ComisionesRulesTest extends TestCase
         $this->assertSame('2026-10-10', $cierres[1]->fecha_pago_real);
     }
 
+    public function test_projection_only_includes_closed_accounts_without_pending_balance(): void
+    {
+        DB::table('aplicacion_pagos')->insert([
+            [
+                'id' => 7101,
+                'factura_id' => 7101,
+                'estado' => 1,
+                'estado_cerrado' => 2,
+                'saldo' => 0,
+                'fecha_cierre_factura' => '2026-12-05 10:00:00',
+            ],
+            [
+                'id' => 7102,
+                'factura_id' => 7102,
+                'estado' => 1,
+                'estado_cerrado' => 2,
+                'saldo' => 25,
+                'fecha_cierre_factura' => '2026-12-05 10:00:00',
+            ],
+            [
+                'id' => 7103,
+                'factura_id' => 7103,
+                'estado' => 1,
+                'estado_cerrado' => 1,
+                'saldo' => 0,
+                'fecha_cierre_factura' => '2026-12-05 10:00:00',
+            ],
+            [
+                'id' => 7104,
+                'factura_id' => 7104,
+                'estado' => 0,
+                'estado_cerrado' => 2,
+                'saldo' => 0,
+                'fecha_cierre_factura' => '2026-12-05 10:00:00',
+            ],
+        ]);
+
+        $method = new \ReflectionMethod(ReportesComisionesGenerales::class, 'queryCierresProyeccion');
+        $cierres = $method->invoke(app(ReportesComisionesGenerales::class))
+            ->orderBy('ap.factura_id')
+            ->get();
+
+        $this->assertSame([7101], $cierres->pluck('factura_id')->map(fn($id) => (int) $id)->all());
+        $this->assertSame('2026-12-05', $cierres->first()->fecha_pago_cierre);
+    }
+
+    public function test_projection_response_adds_official_contract_without_replacing_existing_fields(): void
+    {
+        $request = Request::create('/comision/reporte/proyecciones', 'GET', [
+            'fechaInicio' => '2026-12-01',
+            'fechaFin' => '2026-12-31',
+        ]);
+
+        $payload = app(ReportesComisionesGenerales::class)
+            ->reporteProyecciones($request)
+            ->getData(true);
+
+        $this->assertSame([], $payload['data']);
+        $this->assertSame([], $payload['excluidas']);
+        $this->assertArrayHasKey('totales', $payload);
+        $this->assertArrayHasKey('oficial', $payload);
+        $this->assertSame('proyecciones', $payload['oficial']['fuente']);
+        $this->assertSame('pendiente_politica_anterior', $payload['oficial']['estado']);
+        $this->assertNull($payload['oficial']['totales']['comision_base_oficial']);
+    }
+
+    public function test_projection_payroll_total_uses_only_active_commissions_with_valid_closed_accounts(): void
+    {
+        DB::table('users')->insert([
+            ['id' => 1, 'rol_id' => 3, 'name' => 'Facturador'],
+            ['id' => 2, 'rol_id' => 2, 'name' => 'Asesor'],
+        ]);
+        DB::table('factura')->insert([
+            [
+                'id' => 7201,
+                'users_id' => 1,
+                'vendedor' => 2,
+                'sub_total' => 1000,
+                'total' => 1150,
+            ],
+            [
+                'id' => 7202,
+                'users_id' => 1,
+                'vendedor' => 2,
+                'sub_total' => 2000,
+                'total' => 2300,
+            ],
+        ]);
+        DB::table('aplicacion_pagos')->insert([
+            [
+                'id' => 7201,
+                'factura_id' => 7201,
+                'estado' => 1,
+                'estado_cerrado' => 2,
+                'saldo' => 0,
+            ],
+            [
+                'id' => 7202,
+                'factura_id' => 7202,
+                'estado' => 1,
+                'estado_cerrado' => 1,
+                'saldo' => 0,
+            ],
+        ]);
+        DB::table('facturas_comision')->insert([
+            [
+                'fecha_cierre_factura' => '2026-12-05',
+                'monto_rol' => 100,
+                'factura_id' => 7201,
+                'aplicacion_pagos_id' => 7201,
+                'rol_id' => 2,
+                'tipo_comision' => 3,
+                'estado_id' => 1,
+            ],
+            [
+                'fecha_cierre_factura' => '2026-12-05',
+                'monto_rol' => 200,
+                'factura_id' => 7202,
+                'aplicacion_pagos_id' => 7202,
+                'rol_id' => 2,
+                'tipo_comision' => 3,
+                'estado_id' => 1,
+            ],
+            [
+                'fecha_cierre_factura' => '2026-12-05',
+                'monto_rol' => 300,
+                'factura_id' => 7201,
+                'aplicacion_pagos_id' => 7201,
+                'rol_id' => 3,
+                'tipo_comision' => 1,
+                'estado_id' => 0,
+            ],
+            [
+                'fecha_cierre_factura' => '2027-01-05',
+                'monto_rol' => 400,
+                'factura_id' => 7201,
+                'aplicacion_pagos_id' => 7201,
+                'rol_id' => 2,
+                'tipo_comision' => 3,
+                'estado_id' => 1,
+            ],
+        ]);
+
+        $method = new \ReflectionMethod(ReportesComisionesGenerales::class, 'totalNominaComisionPorRango');
+        $report = app(ReportesComisionesGenerales::class);
+
+        $this->assertEquals(
+            100.0,
+            $method->invoke($report, '2026-12-01', '2026-12-31', 0, 0)
+        );
+        $this->assertEquals(
+            100.0,
+            $method->invoke($report, '2026-12-01', '2026-12-31', 2, 2)
+        );
+        $this->assertEquals(
+            0.0,
+            $method->invoke($report, '2026-12-01', '2026-12-31', 1, 2)
+        );
+    }
+
     public function test_only_configured_invoice_uses_net_payment_date_for_projection(): void
     {
         DB::table('factura')->insert([
