@@ -8,6 +8,7 @@ use App\Models\Comisiones\ModelComisionProyeccionPeriodo;
 use App\Support\Comisiones\ProyeccionOficial;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use InvalidArgumentException;
 use RuntimeException;
 
@@ -210,6 +211,23 @@ class GestorProyeccionOficial
                 throw new RuntimeException(
                     "No se permite cambiar la proyección de {$estadoAnterior} a {$estadoNuevo}."
                 );
+            }
+
+            if ($estadoNuevo === ModelComisionProyeccionPeriodo::ESTADO_LISTA_CIERRE
+                && Schema::hasTable('comision_proyeccion_snapshot_completo')
+                && $proyeccion->snapshotCompleto()->exists()) {
+                $verificacion = $proyeccion->ultimaVerificacion()->first();
+
+                if (!$verificacion
+                    || !$verificacion->vigente
+                    || !hash_equals(
+                        (string) $proyeccion->hash_snapshot,
+                        (string) $verificacion->hash_snapshot_actual
+                    )) {
+                    throw new RuntimeException(
+                        'La versión debe verificarse sin cambios antes de quedar lista para cierre.'
+                    );
+                }
             }
 
             $cambios = ['estado' => $estadoNuevo];

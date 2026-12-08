@@ -2031,6 +2031,26 @@ Comparar contra datos actuales:
 
 Una versión desactualizada no podrá cerrarse silenciosamente.
 
+### 08/12/2026 - Ejecución de Fase 11
+
+Se implementó la persistencia del borrador oficial completo sin habilitar el cierre real.
+
+Cada versión completa conserva:
+
+- snapshot de la Proyección Oficial y Política Anterior;
+- parámetros, resumen e incidencias de mora;
+- detalle congelado por factura, incluyendo exclusiones aplicadas;
+- decisión histórica utilizada;
+- saldo, deuda y crédito anterior por asesor;
+- penalización autorizada y excluida;
+- comisión final proyectada;
+- deuda y crédito siguiente proyectados.
+
+La creación es transaccional e idempotente por período y hash completo. Repetir exactamente
+la misma solicitud devuelve la versión ya guardada; un cambio real crea una versión nueva.
+El borrador no registra movimientos en la cuenta corriente y el botón de cierre real continúa
+deshabilitado.
+
 ### Fase 13. Revisar y autorizar
 
 Transiciones:
@@ -2040,6 +2060,25 @@ BORRADOR → EN REVISIÓN → LISTA PARA CIERRE
 ```
 
 Validar alcance, histórico, exclusiones, asesores inactivos, diferencias y permisos.
+
+### 08/12/2026 - Ejecución de Fase 12
+
+Se implementó la detección de cambios posteriores sobre cada versión oficial completa.
+
+La verificación regenera el cálculo usando los filtros congelados y compara huellas separadas
+para:
+
+- Proyecciones, Política Anterior y estado de los usuarios;
+- mora, pagos, saldos y vendedor histórico;
+- exclusiones aplicadas;
+- cuenta corriente anterior;
+- decisión histórica;
+- consolidado final.
+
+Cada verificación queda registrada de forma inmutable con el hash oficial, hash actual,
+componentes modificados, usuario y fecha. Una versión completa no puede pasar a
+`LISTA PARA CIERRE` si no tiene una verificación vigente y sin diferencias. La verificación
+no registra deuda, descuentos ni cierres.
 
 ### Fase 14. Cerrar desde la Proyección Oficial
 

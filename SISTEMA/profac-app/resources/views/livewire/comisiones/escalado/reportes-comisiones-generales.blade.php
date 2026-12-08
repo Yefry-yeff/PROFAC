@@ -944,7 +944,7 @@ table.dataTable tbody td { font-size: 13px; vertical-align: middle; }
 
                 <div class="tab-pane fade" id="proy-sub-cierre" role="tabpanel">
                     <div class="alert alert-warning">
-                        <strong>Modo simulación:</strong> esta pantalla no crea cierres, deuda ni descuentos. El cierre real se habilitará únicamente sobre una versión oficial.
+                        <strong>Preparación oficial:</strong> esta pantalla no crea cierres, deuda ni descuentos. Únicamente permite congelar un borrador completo para revisión.
                     </div>
                     <div class="row">
                         <div class="col-lg-7 mb-3">
@@ -961,8 +961,15 @@ table.dataTable tbody td { font-size: 13px; vertical-align: middle; }
                                 <hr>
                                 <div class="d-flex justify-content-between"><span>Comisión a pagar</span><strong id="proyCierreComisionFinal">Pendiente</strong></div>
                                 <div class="d-flex justify-content-between"><span>Saldo a trasladar</span><strong id="proyCierrePendiente">Pendiente</strong></div>
+                                <button type="button" id="btnProyGuardarBorrador" class="btn btn-primary btn-block mt-3" disabled>
+                                    <i class="fa fa-save"></i> Guardar borrador oficial
+                                </button>
+                                <button type="button" id="btnProyVerificarCambios" class="btn btn-outline-primary btn-block mt-2" disabled>
+                                    <i class="fa fa-sync-alt"></i> Verificar cambios posteriores
+                                </button>
+                                <div id="proyVerificacionEstado" class="alert alert-secondary mt-3 mb-0" style="display:none;"></div>
                                 <button type="button" id="btnProyPrepararCierre" class="btn btn-secondary btn-block mt-3" disabled>
-                                    <i class="fa fa-lock"></i> Cierre no habilitado en simulación
+                                    <i class="fa fa-lock"></i> Cierre real no habilitado
                                 </button>
                             </div>
                         </div>

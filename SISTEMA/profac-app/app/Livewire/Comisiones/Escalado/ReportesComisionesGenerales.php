@@ -22,6 +22,8 @@ use App\Services\Comisiones\GeneradorFacturasComision;
 use App\Services\Comisiones\AplicadorRetencionesMora;
 use App\Services\Comisiones\CalculadorMoraGlobalComisiones;
 use App\Services\Comisiones\CuentaCorrienteAsesor;
+use App\Services\Comisiones\DetectorCambiosProyeccionOficial;
+use App\Services\Comisiones\GestorBorradorComisionCompleto;
 use App\Services\Comisiones\GestorExclusionesMora;
 use App\Services\Comisiones\ProcesadorComisiones;
 use App\Models\Comisiones\ModelComisionMoraExclusion;
@@ -2345,6 +2347,7 @@ class ReportesComisionesGenerales extends Component
             ->get();
         $proyeccion = ModelComisionProyeccionPeriodo::query()
             ->whereDate('periodo', $periodo . '-01')
+            ->with(['snapshotCompleto', 'ultimaVerificacion'])
             ->orderByDesc('version')
             ->first();
         $detalle = collect($mora['detalle']);
@@ -2427,9 +2430,230 @@ class ReportesComisionesGenerales extends Component
                 'estado' => $proyeccion->estado,
                 'hash_snapshot' => $proyeccion->hash_snapshot,
                 'comision_base_oficial' => (float) $proyeccion->comision_base_oficial,
+                'snapshot_completo' => $proyeccion->snapshotCompleto !== null,
+                'verificacion' => $proyeccion->ultimaVerificacion ? [
+                    'vigente' => $proyeccion->ultimaVerificacion->vigente,
+                    'componentes_cambiados' => $proyeccion
+                        ->ultimaVerificacion
+                        ->componentes_cambiados,
+                    'usuario_nombre' => $proyeccion->ultimaVerificacion->usuario_nombre,
+                    'created_at' => $proyeccion
+                        ->ultimaVerificacion
+                        ->created_at
+                        ?->toDateTimeString(),
+                ] : null,
                 'created_at' => $proyeccion->created_at?->toDateTimeString(),
             ] : null,
         ]);
+    }
+
+    public function guardarBorradorProyecciones(Request $request)
+    {
+        $datos = $request->validate([
+            'fechaInicio' => ['required', 'date_format:Y-m-d'],
+            'fechaFin' => ['required', 'date_format:Y-m-d', 'after_or_equal:fechaInicio'],
+            'fecha_corte' => ['required', 'date_format:Y-m-d'],
+            'porcentaje' => ['required', 'numeric', 'gt:0', 'max:100'],
+            'fecha_corte_historico' => ['required', 'date_format:Y-m-d'],
+            'usuario_id' => ['nullable', 'integer', 'min:1'],
+            'rol_id' => ['nullable', 'integer', 'min:1'],
+            'observacion' => ['nullable', 'string', 'max:2000'],
+        ]);
+        $usuarioCreador = (int) Auth::id();
+
+        if ($usuarioCreador <= 0) {
+            abort(401, 'Debe iniciar sesión para guardar el borrador oficial.');
+        }
+
+        $entrada = $this->construirEntradaBorrador($datos);
+        $proyeccion = app(GestorBorradorComisionCompleto::class)->crear(
+            $datos['fechaInicio'],
+            $datos['fechaFin'],
+            $entrada['filas'],
+            $entrada['excluidas'],
+            $entrada['politica_anterior'],
+            $entrada['filtros'],
+            $entrada['mora'],
+            $usuarioCreador,
+            $datos['observacion'] ?? null,
+            $entrada['estados_usuario']
+        );
+
+        return response()->json([
+            'message' => 'Borrador oficial completo guardado correctamente.',
+            'proyeccion' => [
+                'id' => $proyeccion->id,
+                'periodo' => $proyeccion->periodo->format('Y-m'),
+                'version' => $proyeccion->version,
+                'estado' => $proyeccion->estado,
+                'hash_snapshot' => $proyeccion->hash_snapshot,
+                'comision_base_oficial' => (float) $proyeccion->comision_base_oficial,
+                'comision_final' => (float) $proyeccion->snapshotCompleto->comision_final,
+                'deuda_siguiente' => (float) $proyeccion->snapshotCompleto->deuda_siguiente,
+                'cantidad_facturas_mora' => $proyeccion
+                    ->snapshotCompleto
+                    ->cantidad_facturas_mora,
+                'cantidad_asesores' => $proyeccion->snapshotCompleto->cantidad_asesores,
+                'snapshot_completo' => true,
+                'verificacion' => null,
+                'created_at' => $proyeccion->created_at?->toDateTimeString(),
+            ],
+        ]);
+    }
+
+    public function verificarCambiosProyecciones(
+        Request $request,
+        int $proyeccionId
+    ) {
+        $usuarioId = (int) Auth::id();
+        if ($usuarioId <= 0) {
+            abort(401, 'Debe iniciar sesión para verificar la versión oficial.');
+        }
+
+        $proyeccion = ModelComisionProyeccionPeriodo::query()
+            ->with('snapshotCompleto')
+            ->findOrFail($proyeccionId);
+        if (!$proyeccion->snapshotCompleto) {
+            abort(409, 'La versión seleccionada no contiene un snapshot completo.');
+        }
+
+        $filtros = $proyeccion->filtros ?? [];
+        $datos = [
+            'fechaInicio' => $filtros['fechaInicio']
+                ?? $proyeccion->fecha_inicio->toDateString(),
+            'fechaFin' => $filtros['fechaFin']
+                ?? $proyeccion->fecha_fin->toDateString(),
+            'fecha_corte' => $filtros['fecha_corte'] ?? null,
+            'fecha_corte_historico' => $filtros['fecha_corte_historico'] ?? null,
+            'porcentaje' => $filtros['porcentaje'] ?? null,
+            'usuario_id' => $filtros['usuario_id'] ?? null,
+            'rol_id' => $filtros['rol_id'] ?? null,
+        ];
+
+        validator($datos, [
+            'fechaInicio' => ['required', 'date_format:Y-m-d'],
+            'fechaFin' => ['required', 'date_format:Y-m-d', 'after_or_equal:fechaInicio'],
+            'fecha_corte' => ['required', 'date_format:Y-m-d'],
+            'fecha_corte_historico' => ['required', 'date_format:Y-m-d'],
+            'porcentaje' => ['required', 'numeric', 'gt:0', 'max:100'],
+            'usuario_id' => ['nullable', 'integer', 'min:1'],
+            'rol_id' => ['nullable', 'integer', 'min:1'],
+        ])->validate();
+
+        $entrada = $this->construirEntradaBorrador($datos);
+        $preparado = app(GestorBorradorComisionCompleto::class)->preparar(
+            $datos['fechaInicio'],
+            $datos['fechaFin'],
+            $entrada['filas'],
+            $entrada['excluidas'],
+            $entrada['politica_anterior'],
+            $entrada['filtros'],
+            $entrada['mora'],
+            $entrada['estados_usuario']
+        );
+        $verificacion = app(DetectorCambiosProyeccionOficial::class)->verificar(
+            $proyeccion->id,
+            $preparado,
+            $usuarioId
+        );
+
+        return response()->json([
+            'message' => $verificacion->vigente
+                ? 'La versión oficial continúa vigente.'
+                : 'La versión oficial está desactualizada y debe regenerarse.',
+            'verificacion' => [
+                'vigente' => $verificacion->vigente,
+                'componentes_cambiados' => $verificacion->componentes_cambiados,
+                'usuario_nombre' => $verificacion->usuario_nombre,
+                'created_at' => $verificacion->created_at?->toDateTimeString(),
+            ],
+        ]);
+    }
+
+    private function construirEntradaBorrador(array $datos): array
+    {
+        $requestReporte = Request::create(
+            '/comision/reporte/proyecciones',
+            'GET',
+            $datos
+        );
+        $payload = json_decode($this->reporteProyecciones($requestReporte)->getContent(), true);
+        $filas = array_values($payload['data'] ?? []);
+        $excluidas = array_values($payload['excluidas'] ?? []);
+        $usuarios = collect($filas)
+            ->merge($excluidas)
+            ->pluck('usuario_id')
+            ->map(fn ($id) => (int) $id)
+            ->filter(fn ($id) => $id > 0)
+            ->unique()
+            ->values();
+        $politicaAnterior = $usuarios->mapWithKeys(fn (int $id) => [$id => 0.0])->all();
+
+        foreach ($usuarios as $usuarioId) {
+            $filasPolitica = $this->consolidarFilasPoliticaAnterior($excluidas, $usuarioId);
+            if ($filasPolitica->isEmpty()) {
+                continue;
+            }
+
+            $requestPolitica = Request::create(
+                '/comision/politica-anterior/calcular-comisiones',
+                'POST',
+                [
+                    'factura_ids' => $filasPolitica->pluck('factura_id')->all(),
+                    'filas' => $filasPolitica->all(),
+                    'usuario_id' => $usuarioId,
+                    'fecha_inicio' => $datos['fechaInicio'],
+                    'fecha_final' => $datos['fechaFin'],
+                ]
+            );
+            $respuestaPolitica = app(ComisionPoliticaAnterior::class)
+                ->calcularComisionesFacturas($requestPolitica);
+            $payloadPolitica = json_decode($respuestaPolitica->getContent(), true);
+
+            if ($respuestaPolitica->getStatusCode() !== 200) {
+                abort(
+                    409,
+                    $payloadPolitica['message']
+                        ?? "No fue posible resolver la Política Anterior del usuario #{$usuarioId}."
+                );
+            }
+
+            $politicaAnterior[$usuarioId] = round(
+                (float) data_get($payloadPolitica, 'totales.total_comision', 0),
+                4
+            );
+        }
+
+        $estadosUsuario = DB::table('users')
+            ->whereIn('id', $usuarios)
+            ->pluck('estado_id', 'id')
+            ->map(fn ($estado) => (int) $estado === 1 ? 'activo' : 'inactivo')
+            ->all();
+        $periodo = substr($datos['fecha_corte'], 0, 7);
+        $mora = app(CalculadorMoraGlobalComisiones::class)->calcular(
+            $datos['fecha_corte'],
+            (float) $datos['porcentaje'],
+            $datos['fecha_corte_historico']
+        );
+        $mora = app(GestorExclusionesMora::class)->aplicar($mora, $periodo);
+        $filtros = [
+            'fechaInicio' => $datos['fechaInicio'],
+            'fechaFin' => $datos['fechaFin'],
+            'usuario_id' => $datos['usuario_id'] ?? null,
+            'rol_id' => $datos['rol_id'] ?? null,
+            'fecha_corte' => $datos['fecha_corte'],
+            'fecha_corte_historico' => $datos['fecha_corte_historico'],
+            'porcentaje' => (float) $datos['porcentaje'],
+        ];
+
+        return [
+            'filas' => $filas,
+            'excluidas' => $excluidas,
+            'politica_anterior' => $politicaAnterior,
+            'estados_usuario' => $estadosUsuario,
+            'mora' => $mora,
+            'filtros' => $filtros,
+        ];
     }
 
     /**

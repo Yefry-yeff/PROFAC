@@ -141,6 +141,8 @@ $(document).ready(function(){
     $('#btnProyGenerar').on('click', generarProyecciones);
     $('#btnProyLimpiar').on('click', limpiarFiltrosProyecciones);
     $('#btnProyRecalcularMora').on('click', cargarMoraProyeccion);
+    $('#btnProyGuardarBorrador').on('click', guardarBorradorOficial);
+    $('#btnProyVerificarCambios').on('click', verificarCambiosProyeccion);
     $('#btnRevGenerar').on('click', generarRevisionFacturas);
     $('#btnRevLimpiar').on('click', limpiarRevisionFacturas);
 
@@ -1131,6 +1133,7 @@ function actualizarResumenFase10(){
     var resumenMora = mora.resumen || {};
     var simulacionUsuario = moraResp.simulacion_usuario || {};
     var decision = moraResp.decision_historica || null;
+    var simulacion = moraResp.simulacion || {};
     var politicaLista = window.politicaAnteriorTotalesActual !== null;
     var moraLista = !!moraResp.mora;
     var penalizacion = simulacionUsuario.penalizacion_considerada;
@@ -1162,25 +1165,140 @@ function actualizarResumenFase10(){
     if(!tieneProyeccion) mensajes.push('Genere la proyección base.');
     if(tieneProyeccion && !politicaLista) mensajes.push('La Política Anterior aún no está resuelta.');
     if(!moraLista) mensajes.push('La simulación de mora aún no está disponible.');
-    if(moraLista && !decision) mensajes.push('Falta la decisión sobre la cartera histórica.');
+    if(moraLista && simulacion.bloqueada_por_historico) mensajes.push('Falta la decisión sobre la cartera histórica.');
     if(resultado) mensajes.push('Resultado preliminar listo; no se ha guardado ni descontado ningún valor.');
     $('#proyFlujoAviso').text(mensajes.join(' '));
 
     var proyeccionGuardada = moraResp.proyeccion_oficial || null;
+    var historicoListo = moraLista && !simulacion.bloqueada_por_historico;
+    var puedeGuardar = tieneProyeccion && politicaLista && moraLista && historicoListo;
+    $('#btnProyGuardarBorrador').prop('disabled', !puedeGuardar);
+    var puedeVerificar = !!(proyeccionGuardada && proyeccionGuardada.snapshot_completo);
+    var verificacion = puedeVerificar ? proyeccionGuardada.verificacion : null;
+    $('#btnProyVerificarCambios').prop('disabled', !puedeVerificar);
+    if(verificacion){
+        var componentes = Array.isArray(verificacion.componentes_cambiados)
+            ? verificacion.componentes_cambiados : [];
+        $('#proyVerificacionEstado')
+            .show()
+            .removeClass('alert-secondary alert-success alert-danger')
+            .addClass(verificacion.vigente ? 'alert-success' : 'alert-danger')
+            .text(verificacion.vigente
+                ? 'Versión vigente. Última verificación: '+(verificacion.created_at || 'ahora')+'.'
+                : 'Versión desactualizada. Cambios detectados: '+componentes.join(', ')+'.');
+    }else{
+        $('#proyVerificacionEstado').toggle(puedeVerificar)
+            .removeClass('alert-success alert-danger')
+            .addClass('alert-secondary')
+            .text('La versión aún no ha sido verificada contra los datos actuales.');
+    }
     var checklist = [
         {ok:tieneProyeccion,text:'Proyección calculada desde el reporte oficial'},
         {ok:politicaLista,text:'Política Anterior calculada'},
         {ok:moraLista,text:'Mora global y exclusiones evaluadas'},
-        {ok:!!decision,text:'Decisión histórica registrada'},
+        {ok:historicoListo,text:decision
+            ? 'Decisión histórica registrada'
+            : 'No existe cartera histórica que requiera decisión'},
         {ok:!!proyeccionGuardada,text:proyeccionGuardada
             ? 'Versión oficial v'+proyeccionGuardada.version+' ('+proyeccionGuardada.estado+')'
-            : 'Versión oficial del período pendiente'}
+                +(proyeccionGuardada.snapshot_completo ? ' con snapshot completo' : '')
+            : 'Versión oficial del período pendiente'},
+        {ok:!!(verificacion && verificacion.vigente),text:verificacion
+            ? (verificacion.vigente
+                ? 'Versión verificada sin cambios posteriores'
+                : 'Versión desactualizada; debe generarse un nuevo borrador')
+            : 'Verificación de cambios posteriores pendiente'}
     ];
     $('#proyCierreChecklist').html(checklist.map(function(item){
         return '<div style="padding:7px 0;border-bottom:1px solid #f1f5f9;">'
             + '<i class="fa '+(item.ok?'fa-check-circle':'fa-clock')+' mr-2" style="color:'+(item.ok?'#059669':'#d97706')+';"></i>'
             + esc(item.text)+'</div>';
     }).join(''));
+}
+
+function guardarBorradorOficial(){
+    var filtros = proyeccionesFiltrosActuales || getFiltrosProyecciones();
+    var fechaCorte = normalizeDateInput($('#proyFechaCorteMora').val() || filtros.fechaFin || '');
+    var corteHistorico = normalizeDateInput($('#proyCorteHistorico').val());
+    var porcentaje = parseFloat($('#proyPorcentajeMora').val() || 0);
+
+    Swal.fire({
+        icon:'question',
+        title:'Guardar borrador oficial',
+        text:'Se congelarán Proyecciones, Política Anterior, mora, exclusiones y saldos por asesor. No se realizará ningún cierre ni movimiento de deuda.',
+        showCancelButton:true,
+        confirmButtonText:'Guardar borrador',
+        cancelButtonText:'Cancelar'
+    }).then(function(resultado){
+        if(!resultado.isConfirmed) return;
+
+        $('#btnProyGuardarBorrador').prop('disabled', true)
+            .html('<i class="fa fa-spinner fa-spin"></i> Guardando...');
+
+        $.ajax({
+            url:'/comision/reporte/proyecciones/borrador',
+            method:'POST',
+            data:JSON.stringify({
+                fechaInicio:filtros.fechaInicio,
+                fechaFin:filtros.fechaFin,
+                usuario_id:filtros.usuario_id || null,
+                rol_id:filtros.rol_id || null,
+                fecha_corte:fechaCorte,
+                fecha_corte_historico:corteHistorico,
+                porcentaje:porcentaje
+            }),
+            contentType:'application/json',
+            headers:{'X-CSRF-TOKEN':$('meta[name="csrf-token"]').attr('content')}
+        }).done(function(resp){
+            proyeccionMoraActual = proyeccionMoraActual || {};
+            proyeccionMoraActual.proyeccion_oficial = resp.proyeccion || null;
+            actualizarResumenFase10();
+            Swal.fire({
+                icon:'success',
+                title:'Borrador oficial guardado',
+                text:'Versión '+(resp.proyeccion ? resp.proyeccion.version : '')+' preparada para revisión.'
+            });
+        }).fail(function(xhr){
+            var mensaje = (xhr.responseJSON && (xhr.responseJSON.message || xhr.responseJSON.error))
+                || 'No fue posible guardar el borrador oficial.';
+            Swal.fire({icon:'error',title:'Borrador oficial',text:mensaje});
+        }).always(function(){
+            $('#btnProyGuardarBorrador').html('<i class="fa fa-save"></i> Guardar borrador oficial');
+            actualizarResumenFase10();
+        });
+    });
+}
+
+function verificarCambiosProyeccion(){
+    var proyeccion = (proyeccionMoraActual || {}).proyeccion_oficial || null;
+    if(!proyeccion || !proyeccion.id) return;
+
+    $('#btnProyVerificarCambios').prop('disabled', true)
+        .html('<i class="fa fa-spinner fa-spin"></i> Verificando...');
+
+    $.ajax({
+        url:'/comision/reporte/proyecciones/'+proyeccion.id+'/verificar-cambios',
+        method:'POST',
+        headers:{'X-CSRF-TOKEN':$('meta[name="csrf-token"]').attr('content')}
+    }).done(function(resp){
+        proyeccion.verificacion = resp.verificacion || null;
+        actualizarResumenFase10();
+        Swal.fire({
+            icon:resp.verificacion && resp.verificacion.vigente ? 'success' : 'warning',
+            title:resp.verificacion && resp.verificacion.vigente
+                ? 'Versión vigente'
+                : 'Cambios detectados',
+            text:resp.message || ''
+        });
+    }).fail(function(xhr){
+        var mensaje = (xhr.responseJSON && (xhr.responseJSON.message || xhr.responseJSON.error))
+            || 'No fue posible verificar la versión oficial.';
+        Swal.fire({icon:'error',title:'Verificación de cambios',text:mensaje});
+    }).always(function(){
+        $('#btnProyVerificarCambios')
+            .html('<i class="fa fa-sync-alt"></i> Verificar cambios posteriores');
+        actualizarResumenFase10();
+    });
 }
 
 function redirigirCalculoPoliticaAnterior(){

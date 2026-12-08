@@ -3,6 +3,7 @@
 namespace App\Models\Comisiones;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ModelComisionProyeccionPeriodo extends Model
@@ -76,5 +77,45 @@ class ModelComisionProyeccionPeriodo extends Model
             ModelComisionProyeccionEstadoLog::class,
             'comision_proyeccion_periodo_id'
         );
+    }
+
+    public function snapshotCompleto(): HasOne
+    {
+        return $this->hasOne(
+            ModelComisionProyeccionSnapshotCompleto::class,
+            'comision_proyeccion_periodo_id'
+        );
+    }
+
+    public function moraDetalles(): HasMany
+    {
+        return $this->hasMany(
+            ModelComisionProyeccionMoraDetalle::class,
+            'comision_proyeccion_periodo_id'
+        );
+    }
+
+    public function asesoresResumen(): HasMany
+    {
+        return $this->hasMany(
+            ModelComisionProyeccionAsesorResumen::class,
+            'comision_proyeccion_periodo_id'
+        );
+    }
+
+    public function verificaciones(): HasMany
+    {
+        return $this->hasMany(
+            ModelComisionProyeccionVerificacion::class,
+            'comision_proyeccion_periodo_id'
+        );
+    }
+
+    public function ultimaVerificacion(): HasOne
+    {
+        return $this->hasOne(
+            ModelComisionProyeccionVerificacion::class,
+            'comision_proyeccion_periodo_id'
+        )->latestOfMany();
     }
 }

@@ -74,4 +74,56 @@ class ProyeccionesWorkflowViewTest extends TestCase
             )))
         );
     }
+
+    public function test_fase_once_expone_el_borrador_pero_mantiene_el_cierre_real_bloqueado(): void
+    {
+        $rutas = collect(app('router')->getRoutes()->getRoutes());
+        $this->assertTrue(
+            $rutas->contains(
+                fn ($route) => $route->uri() === 'comision/reporte/proyecciones/borrador'
+                    && in_array('POST', $route->methods(), true)
+            )
+        );
+
+        $blade = file_get_contents(resource_path(
+            'views/livewire/comisiones/escalado/reportes-comisiones-generales.blade.php'
+        ));
+        $javascript = file_get_contents(public_path(
+            'js/js_proyecto/comisiones/Escalado/reportesComisionesGenerales.js'
+        ));
+
+        $this->assertStringContainsString('id="btnProyGuardarBorrador"', $blade);
+        $this->assertStringContainsString('id="btnProyPrepararCierre"', $blade);
+        $this->assertStringContainsString('Cierre real no habilitado', $blade);
+        $this->assertStringContainsString(
+            "url:'/comision/reporte/proyecciones/borrador'",
+            $javascript
+        );
+    }
+
+    public function test_fase_doce_expone_la_verificacion_de_cambios(): void
+    {
+        $rutas = collect(app('router')->getRoutes()->getRoutes());
+        $this->assertTrue(
+            $rutas->contains(
+                fn ($route) => $route->uri()
+                        === 'comision/reporte/proyecciones/{proyeccionId}/verificar-cambios'
+                    && in_array('POST', $route->methods(), true)
+            )
+        );
+
+        $blade = file_get_contents(resource_path(
+            'views/livewire/comisiones/escalado/reportes-comisiones-generales.blade.php'
+        ));
+        $javascript = file_get_contents(public_path(
+            'js/js_proyecto/comisiones/Escalado/reportesComisionesGenerales.js'
+        ));
+
+        $this->assertStringContainsString('id="btnProyVerificarCambios"', $blade);
+        $this->assertStringContainsString('id="proyVerificacionEstado"', $blade);
+        $this->assertStringContainsString(
+            "url:'/comision/reporte/proyecciones/'+proyeccion.id+'/verificar-cambios'",
+            $javascript
+        );
+    }
 }
