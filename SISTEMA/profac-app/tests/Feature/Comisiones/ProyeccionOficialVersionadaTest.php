@@ -44,6 +44,9 @@ class ProyeccionOficialVersionadaTest extends TestCase
         (require database_path(
             'migrations/2026_12_08_000012_simplify_commission_preliminary_flow.php'
         ))->up();
+        (require database_path(
+            'migrations/2026_12_08_000014_scope_commission_version_by_advisor.php'
+        ))->up();
 
         DB::table('users')->insert([
             ['id' => 1, 'name' => 'Administrador'],
@@ -137,7 +140,7 @@ class ProyeccionOficialVersionadaTest extends TestCase
             $this->filas(),
             [],
             [],
-            [],
+            ['usuario_id' => 2, 'rol_id' => 2],
             1
         );
 
