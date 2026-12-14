@@ -68,6 +68,7 @@ class ReporteVentasCobrosHoja implements FromArray, WithTitle, WithStyles, WithD
     // CREDITO = ajuste que aumenta el saldo (Nota Debito) → col U
     private static $TIPOS_DEBITO  = ['NOTA_CREDITO', 'NOTA_CREDITO_EMISION', 'REBAJA', 'VALE', 'RETENCION'];
     private static $TIPOS_CREDITO = ['NOTA_DEBITO', 'NOTA_CREDITO_APLICACION', 'NOTA_CREDITO_REEMBOLSO'];
+    // La aplicacion a la misma factura se conserva como detalle, sin volver a afectar el saldo.
     private static $TIPOS_PAGO    = ['ABONO', 'PAGO'];
 
     private static $TIPO_LABEL = [
@@ -79,6 +80,7 @@ class ReporteVentasCobrosHoja implements FromArray, WithTitle, WithStyles, WithD
         'NOTA_CREDITO' => 'Nota de Credito',
         'NOTA_CREDITO_EMISION' => 'Nota de Credito Emitida',
         'NOTA_CREDITO_APLICACION' => 'Aplicacion de Nota de Credito',
+        'NOTA_CREDITO_APLICACION_MISMA_FACTURA' => 'Aplicacion de Nota de Credito en la misma factura',
         'NOTA_CREDITO_REEMBOLSO' => 'Reembolso de Nota de Credito',
         'REBAJA'       => 'Movimiento de rebaja',
         'NOTA_DEBITO'  => 'Nota de Debito',
@@ -344,6 +346,9 @@ class ReporteVentasCobrosHoja implements FromArray, WithTitle, WithStyles, WithD
                 $movRow[7]  = $this->tipoLabel($tipo);
                 $movRow[8]  = trim((string)($mov->documento ?? ''));
                 $movRow[9]  = $mov->descripcion ?? '';
+                if ($tipo === 'NOTA_CREDITO_APLICACION_MISMA_FACTURA') {
+                    $movRow[9] .= ' (Monto aplicado: L ' . number_format($monto, 2, '.', ',') . '; sin impacto adicional en saldo)';
+                }
                 // cols 9-17: datos de factura en blanco (TOTAL solo en factura, no en sub-filas)
                 $monto = $this->money($monto);
                 $movRow[19] = $esDebito  ? -$monto : '';

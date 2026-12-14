@@ -381,6 +381,7 @@ function estadoCobro(c, saldoFinal) {
 function renderMovimiento(mov) {
     var tipo  = (mov.tipo || '').toUpperCase();
     var monto = parseFloat(mov.monto) || 0;
+    var esInformativo = tipo === 'NOTA_CREDITO_APLICACION_MISMA_FACTURA';
     var esCargo  = tipo === 'VENTA' || tipo === 'NOTA_DEBITO' || tipo === 'NOTA_CREDITO_APLICACION' || tipo === 'NOTA_CREDITO_REEMBOLSO';
     var esAbono  = !esCargo && tipo !== 'ENTREGA' && tipo !== 'VALE';
 
@@ -391,9 +392,9 @@ function renderMovimiento(mov) {
     var montoHtml  = '';
 
     if (tipo !== 'ENTREGA' && tipo !== 'VALE') {
-        var sign = esCargo ? '+' : '-';
-        var montoColor = (tipo === 'NOTA_DEBITO') ? '#b45309' : (esCargo ? tipoColor : '#0e9f6e');
-        montoHtml = '<span class="rfd-tl-monto" style="color:' + montoColor + ';">' + sign + ' ' + fmtLpsAbs(monto) + '</span>';
+        var sign = esInformativo ? '' : (esCargo ? '+' : '-');
+        var montoColor = esInformativo ? '#6b7280' : ((tipo === 'NOTA_DEBITO') ? '#b45309' : (esCargo ? tipoColor : '#0e9f6e'));
+        montoHtml = '<span class="rfd-tl-monto" style="color:' + montoColor + ';">' + (sign ? sign + ' ' : '') + fmtLpsAbs(monto) + '</span>';
     }
 
     var saldoHtml = '';
@@ -445,15 +446,15 @@ function carteraItem(lbl, val) {
     return '<div class="rfd-cartera-item"><div class="ci-lbl">' + lbl + '</div><div class="ci-val">' + (val || '—') + '</div></div>';
 }
 function tipoIcon(t) {
-    var m = { VENTA:'fa-file-text-o', ENTREGA:'fa-truck', ABONO:'fa-money', PAGO:'fa-credit-card', NOTA_CREDITO:'fa-minus-circle', NOTA_CREDITO_EMISION:'fa-file-o', NOTA_CREDITO_APLICACION:'fa-random', NOTA_CREDITO_REEMBOLSO:'fa-reply', REBAJA:'fa-minus-circle', NOTA_DEBITO:'fa-plus-circle', VALE:'fa-ticket', RETENCION:'fa-percent' };
+    var m = { VENTA:'fa-file-text-o', ENTREGA:'fa-truck', ABONO:'fa-money', PAGO:'fa-credit-card', NOTA_CREDITO:'fa-minus-circle', NOTA_CREDITO_EMISION:'fa-file-o', NOTA_CREDITO_APLICACION:'fa-random', NOTA_CREDITO_APLICACION_MISMA_FACTURA:'fa-random', NOTA_CREDITO_REEMBOLSO:'fa-reply', REBAJA:'fa-minus-circle', NOTA_DEBITO:'fa-plus-circle', VALE:'fa-ticket', RETENCION:'fa-percent' };
     return m[t] || 'fa-circle-o';
 }
 function tipoLabel(t) {
-    var m = { VENTA:'Venta', ENTREGA:'Entrega', ABONO:'Abono Crédito', PAGO:'Pago Contado', NOTA_CREDITO:'Nota de Crédito Recibida', NOTA_CREDITO_EMISION:'Nota de Crédito Emitida', NOTA_CREDITO_APLICACION:'Aplicación de Nota de Crédito', NOTA_CREDITO_REEMBOLSO:'Reembolso de Nota de Crédito', REBAJA:'Movimiento de rebaja', NOTA_DEBITO:'Nota de Débito', VALE:'Vale de Entrega', RETENCION:'Retención ISV' };
+    var m = { VENTA:'Venta', ENTREGA:'Entrega', ABONO:'Abono Crédito', PAGO:'Pago Contado', NOTA_CREDITO:'Nota de Crédito Recibida', NOTA_CREDITO_EMISION:'Nota de Crédito Emitida', NOTA_CREDITO_APLICACION:'Aplicación de Nota de Crédito', NOTA_CREDITO_APLICACION_MISMA_FACTURA:'Aplicación de Nota de Crédito en esta misma factura', NOTA_CREDITO_REEMBOLSO:'Reembolso de Nota de Crédito', REBAJA:'Movimiento de rebaja', NOTA_DEBITO:'Nota de Débito', VALE:'Vale de Entrega', RETENCION:'Retención ISV' };
     return m[t] || t;
 }
 function tipoColorMap(t) {
-    var m = { VENTA:'#1a56db', ENTREGA:'#0e9f6e', ABONO:'#d97706', PAGO:'#7c3aed', NOTA_CREDITO:'#e02424', NOTA_CREDITO_EMISION:'#e02424', NOTA_CREDITO_APLICACION:'#7c3aed', NOTA_CREDITO_REEMBOLSO:'#0369a1', REBAJA:'#dc2626', NOTA_DEBITO:'#b45309', VALE:'#e67e22', RETENCION:'#0369a1' };
+    var m = { VENTA:'#1a56db', ENTREGA:'#0e9f6e', ABONO:'#d97706', PAGO:'#7c3aed', NOTA_CREDITO:'#e02424', NOTA_CREDITO_EMISION:'#e02424', NOTA_CREDITO_APLICACION:'#7c3aed', NOTA_CREDITO_APLICACION_MISMA_FACTURA:'#6b7280', NOTA_CREDITO_REEMBOLSO:'#0369a1', REBAJA:'#dc2626', NOTA_DEBITO:'#b45309', VALE:'#e67e22', RETENCION:'#0369a1' };
     return m[t] || '#6b7280';
 }
 

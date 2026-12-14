@@ -206,14 +206,12 @@ class ReporteVentasCobros extends Component
             'No aplica')                                               AS detalle_abonos,
 
             /* ── Monto pagado ── */
-            CASE
-                WHEN apc.id IS NOT NULL THEN GREATEST(COALESCE(f.total,0) - COALESCE(apc.saldo,0), 0)
-                ELSE COALESCE(
-                    (SELECT SUM(acp.monto_abonado)
-                     FROM abonos_creditos acp
-                     INNER JOIN aplicacion_pagos app ON app.id = acp.aplicacion_pagos_id
-                     WHERE app.factura_id = f.id AND acp.estado_abono = 1), 0)
-            END                                                        AS monto_pagado,
+            COALESCE(
+                (SELECT SUM(acp.monto_abonado)
+                 FROM abonos_creditos acp
+                 INNER JOIN aplicacion_pagos app ON app.id = acp.aplicacion_pagos_id
+                 WHERE app.factura_id = f.id AND acp.estado_abono = 1), 0
+            )                                                          AS monto_pagado,
 
             /* ── Retención ISV ── */
             CASE WHEN COALESCE(apc.estado_retencion_isv,0) = 2
@@ -378,14 +376,11 @@ class ReporteVentasCobros extends Component
                 SELECT 1 FROM factura_retencion_seguimiento frs
                 WHERE frs.factura_id = f.id AND frs.estado = 'pendiente'
             )                                                           AS retencion_marcada_pendiente,
-            CASE
-                WHEN apc.id IS NOT NULL
-                    THEN GREATEST(COALESCE(f.total,0) - COALESCE(apc.saldo,0), 0)
-                ELSE COALESCE(
-                    (SELECT SUM(acp.monto_abonado) FROM abonos_creditos acp
-                     INNER JOIN aplicacion_pagos app ON app.id = acp.aplicacion_pagos_id
-                     WHERE app.factura_id = f.id AND acp.estado_abono = 1), 0)
-            END                                                         AS monto_pagado,
+            COALESCE(
+                (SELECT SUM(acp.monto_abonado) FROM abonos_creditos acp
+                 INNER JOIN aplicacion_pagos app ON app.id = acp.aplicacion_pagos_id
+                 WHERE app.factura_id = f.id AND acp.estado_abono = 1), 0
+            )                                                           AS monto_pagado,
             CASE
                 WHEN apc.id IS NOT NULL THEN COALESCE(apc.saldo, 0)
                 ELSE COALESCE(f.total, 0)
@@ -792,9 +787,12 @@ class ReporteVentasCobros extends Component
                 LEFT JOIN (
                     SELECT factura_id, SUM(monto) AS total_notas_credito
                     FROM (
-                        SELECT factura_id, monto
-                        FROM nota_credito_movimientos
-                        WHERE tipo = 'aplicacion'
+                        SELECT ncm.factura_id, ncm.monto
+                        FROM nota_credito_movimientos ncm
+                        INNER JOIN nota_credito_creditos ncc ON ncc.id = ncm.credito_id
+                        INNER JOIN nota_credito nc ON nc.id = ncc.nota_credito_id
+                        WHERE ncm.tipo = 'aplicacion'
+                          AND nc.factura_id <> ncm.factura_id
                         UNION ALL
                         SELECT factura_id, total AS monto
                         FROM nota_credito
@@ -945,7 +943,8 @@ class ReporteVentasCobros extends Component
             /* ── Movimientos ── */
             $movimientos = DB::select("
                 SELECT tipo, fecha, documento, monto, banco_nombre, banco_cuenta,
-                       recibo, descripcion, responsable, forma_pago, orden_tipo
+                       recibo, descripcion, responsable, forma_pago, orden_tipo,
+                       comentario_nota_credito
                 FROM (
                     /* Venta */
                     SELECT 'VENTA' AS tipo, f.fecha_emision AS fecha,
@@ -953,7 +952,8 @@ class ReporteVentasCobros extends Component
                            NULL AS banco_nombre, NULL AS banco_cuenta, NULL AS recibo,
                            COALESCE(f.comentario,'Venta registrada') AS descripcion,
                            COALESCE(u.name,'') AS responsable,
-                           COALESCE(tpv.descripcion,'') AS forma_pago, 1 AS orden_tipo
+                           COALESCE(tpv.descripcion,'') AS forma_pago, 1 AS orden_tipo,
+                           NULL AS comentario_nota_credito
                     FROM factura f
                     LEFT JOIN users u ON u.id = f.vendedor
                     LEFT JOIN tipo_pago_venta tpv ON tpv.id = f.tipo_pago_id
@@ -965,7 +965,7 @@ class ReporteVentasCobros extends Component
                     SELECT 'ABONO', ac.fecha_pago, COALESCE(ac.numero_recibo,''),
                            ac.monto_abonado, COALESCE(b.nombre,''), COALESCE(b.cuenta,''),
                            COALESCE(ac.numero_recibo,''), COALESCE(ac.comentario,''),
-                           COALESCE(u_reg.name,''), COALESCE(tpc_ab.descripcion,''), 3
+                           COALESCE(u_reg.name,''), COALESCE(tpc_ab.descripcion,''), 3, NULL
                     FROM abonos_creditos ac
                     INNER JOIN aplicacion_pagos ap ON ap.id = ac.aplicacion_pagos_id
                     LEFT JOIN banco b ON b.id = ac.banco_id
@@ -979,13 +979,15 @@ class ReporteVentasCobros extends Component
                           SELECT 'NOTA_CREDITO', m.created_at, nc.cai,
                               m.monto, NULL, NULL, NULL,
                               CONCAT('Recibida de factura origen ', fo.cai),
-                              COALESCE(u_nc.name,''), 'Aplicación automática', 5
+                              COALESCE(u_nc.name,''), 'Aplicación automática', 5,
+                              nc.comentario
                           FROM nota_credito_movimientos m
                           INNER JOIN nota_credito_creditos cc ON cc.id = m.credito_id
                           INNER JOIN nota_credito nc ON nc.id = cc.nota_credito_id
                           INNER JOIN factura fo ON fo.id = nc.factura_id
                           LEFT JOIN users u_nc ON u_nc.id = m.users_id
                           WHERE m.factura_id = ? AND m.tipo = 'aplicacion'
+                            AND nc.factura_id <> m.factura_id
 
                           UNION ALL
 
@@ -993,7 +995,8 @@ class ReporteVentasCobros extends Component
                           SELECT 'NOTA_CREDITO_EMISION', nc.created_at, nc.cai,
                               nc.total, NULL, NULL, NULL,
                               'Nota de crédito generada sobre esta factura',
-                              COALESCE(u_nc.name,''), 'Emisión', 4
+                              COALESCE(u_nc.name,''), 'Emisión', 4,
+                              nc.comentario
                           FROM nota_credito nc
                           LEFT JOIN users u_nc ON u_nc.id = nc.users_id
                           WHERE nc.factura_id = ? AND nc.estado_nota_id = 1
@@ -1001,10 +1004,14 @@ class ReporteVentasCobros extends Component
                           UNION ALL
 
                           /* Contrapartida aplicada desde la factura origen */
-                          SELECT 'NOTA_CREDITO_APLICACION', m.created_at, nc.cai,
+                          SELECT CASE
+                                  WHEN nc.factura_id = m.factura_id THEN 'NOTA_CREDITO_APLICACION_MISMA_FACTURA'
+                                  ELSE 'NOTA_CREDITO_APLICACION'
+                              END, m.created_at, nc.cai,
                               m.monto, NULL, NULL, NULL,
                               CONCAT('Aplicada automáticamente a factura ', fd.cai),
-                              COALESCE(u_nc.name,''), 'Aplicación automática', 6
+                              COALESCE(u_nc.name,''), 'Aplicación automática', 6,
+                              NULL
                           FROM nota_credito_movimientos m
                           INNER JOIN nota_credito_creditos cc ON cc.id = m.credito_id
                           INNER JOIN nota_credito nc ON nc.id = cc.nota_credito_id
@@ -1019,7 +1026,8 @@ class ReporteVentasCobros extends Component
                               m.monto, COALESCE(b.nombre,''), COALESCE(m.cuenta_reembolso, b.cuenta),
                               COALESCE(m.referencia,''),
                               CONCAT('Reembolso de nota de crédito - ', COALESCE(tpc.descripcion,'Método no indicado')),
-                              COALESCE(u_nc.name,''), COALESCE(tpc.descripcion,''), 6
+                              COALESCE(u_nc.name,''), COALESCE(tpc.descripcion,''), 6,
+                              NULL
                           FROM nota_credito_movimientos m
                           INNER JOIN nota_credito_creditos cc ON cc.id = m.credito_id
                           INNER JOIN nota_credito nc ON nc.id = cc.nota_credito_id
@@ -1033,7 +1041,8 @@ class ReporteVentasCobros extends Component
                     /* Nota de débito */
                     SELECT 'NOTA_DEBITO', nd.fechaEmision, nd.correlativoND,
                            nd.monto_asignado, NULL, NULL, NULL,
-                           COALESCE(nd.motivoDescripcion,''), COALESCE(u_nd.name,''), NULL, 6
+                           COALESCE(nd.motivoDescripcion,''), COALESCE(u_nd.name,''), NULL, 6,
+                           NULL
                     FROM notadebito nd
                     LEFT JOIN users u_nd ON u_nd.id = nd.users_registra_id
                     WHERE nd.factura_id = ?
@@ -1046,7 +1055,8 @@ class ReporteVentasCobros extends Component
                            apc_ret.retencion_isv_factura, NULL, NULL,
                            COALESCE(NULLIF(TRIM(apc_ret.comentario_retencion),''), ''),
                            'Retención ISV aplicada',
-                           COALESCE(u_ret.name,''), NULL, 7
+                           COALESCE(u_ret.name,''), NULL, 7,
+                           NULL
                     FROM aplicacion_pagos apc_ret
                     LEFT JOIN users u_ret ON u_ret.id = apc_ret.usr_cerro
                     WHERE apc_ret.factura_id = ? AND apc_ret.estado_retencion_isv = 2
@@ -1059,13 +1069,18 @@ class ReporteVentasCobros extends Component
                            om.monto, NULL, NULL, NULL,
                            COALESCE(NULLIF(TRIM(om.comentario),''), 'Otro movimiento'),
                            COALESCE(u_om.name,''), NULL,
-                           CASE WHEN om.tipo_movimiento = 1 THEN 6 ELSE 5 END
+                           CASE WHEN om.tipo_movimiento = 1 THEN 6 ELSE 5 END,
+                           NULL
                     FROM otros_movimientos om
                     LEFT JOIN users u_om ON u_om.id = om.usr_registro
                     WHERE om.factura_id = ? AND om.estado = 1
                 ) AS _movs
                 ORDER BY fecha ASC, orden_tipo ASC
             ", [$facturaId, $facturaId, $facturaId, $facturaId, $facturaId, $facturaId, $facturaId, $facturaId, $facturaId]);
+
+            foreach ($movimientos as $movimiento) {
+                $this->agregarComentarioNotaCreditoMovimiento($movimiento);
+            }
 
             /* ── Calcular saldo progresivo ── */
             $saldo = (float) $cab->total_factura;
@@ -1079,6 +1094,8 @@ class ReporteVentasCobros extends Component
                 } elseif ($mov->tipo === 'NOTA_CREDITO_EMISION') {
                     $saldo -= $monto;
                     $mov->saldo_resultante = $saldo;
+                } elseif ($mov->tipo === 'NOTA_CREDITO_APLICACION_MISMA_FACTURA') {
+                    $mov->saldo_resultante = max($saldo, 0);
                 } elseif ($mov->tipo === 'NOTA_DEBITO') {
                     $saldo += $monto;
                     $mov->saldo_resultante = max($saldo, 0);
@@ -1351,6 +1368,25 @@ class ReporteVentasCobros extends Component
         return $partes ? implode(' - ', $partes) : 'Sin comentario';
     }
 
+    private function agregarComentarioNotaCreditoMovimiento(object $movimiento): void
+    {
+        if (!property_exists($movimiento, 'comentario_nota_credito')) {
+            return;
+        }
+
+        if (in_array($movimiento->tipo, ['NOTA_CREDITO', 'NOTA_CREDITO_EMISION'], true)) {
+            $comentario = $this->formatearComentarioMovimientoNotaCredito(
+                $movimiento->comentario_nota_credito
+            );
+            if ($comentario !== 'Sin comentario') {
+                $movimiento->descripcion = rtrim((string) ($movimiento->descripcion ?? ''))
+                    . ' | Comentario: ' . $comentario;
+            }
+        }
+
+        unset($movimiento->comentario_nota_credito);
+    }
+
     public function exportarExcelAsync(Request $request, $vendedorId = null, $clienteId = null, $mes = null, $anio = null)
     {
         try {
@@ -1526,8 +1562,8 @@ class ReporteVentasCobros extends Component
                        NULL AS banco_nombre, NULL AS banco_cuenta, NULL AS recibo,
                      CONCAT('Recibida de factura origen ', fo.cai) AS descripcion,
                        COALESCE(u_nc.name,'') AS responsable,
-                      'Aplicación automática' AS forma_pago,
-                       5 AS orden_tipo
+                       'Aplicación automática' AS forma_pago,
+                        5 AS orden_tipo
                   FROM nota_credito_movimientos m
                   INNER JOIN nota_credito_creditos cc ON cc.id = m.credito_id
                   INNER JOIN nota_credito nc ON nc.id = cc.nota_credito_id
@@ -1535,6 +1571,7 @@ class ReporteVentasCobros extends Component
                   INNER JOIN factura f ON f.id = m.factura_id
                   LEFT JOIN users u_nc ON u_nc.id = m.users_id
                   WHERE m.tipo = 'aplicacion' AND {$whereF}
+                    AND nc.factura_id <> m.factura_id
 
                 UNION ALL
 
@@ -1549,7 +1586,10 @@ class ReporteVentasCobros extends Component
 
                   UNION ALL
 
-                  SELECT 'NOTA_CREDITO_APLICACION' AS tipo,
+                  SELECT CASE
+                      WHEN nc.factura_id = m.factura_id THEN 'NOTA_CREDITO_APLICACION_MISMA_FACTURA'
+                      ELSE 'NOTA_CREDITO_APLICACION'
+                  END AS tipo,
                       nc.factura_id, m.created_at, nc.cai, m.monto,
                       NULL, NULL, NULL, CONCAT('Aplicada automáticamente a factura ', fd.cai),
                       COALESCE(u_nc.name,''), 'Aplicación automática', 6
@@ -1680,13 +1720,13 @@ class ReporteVentasCobros extends Component
              $chunkMovs = DB::select(" 
             SELECT tipo, factura_id, fecha, documento, monto,
                    banco_nombre, banco_cuenta, recibo, descripcion,
-                   responsable, forma_pago
+                     responsable, forma_pago
             FROM (
                   SELECT 'ABONO' AS tipo, ap.factura_id AS factura_id, ac.fecha_pago AS fecha,
                       COALESCE(ac.numero_recibo,'') AS documento, ac.monto_abonado AS monto,
                       COALESCE(b.nombre,'') AS banco_nombre, COALESCE(b.cuenta,'') AS banco_cuenta,
                       COALESCE(ac.numero_recibo,'') AS recibo, COALESCE(ac.comentario,'') AS descripcion,
-                      COALESCE(u_reg.name,'') AS responsable, COALESCE(tpc_ab.descripcion,'') AS forma_pago, 3 AS orden_tipo
+                       COALESCE(u_reg.name,'') AS responsable, COALESCE(tpc_ab.descripcion,'') AS forma_pago, 3 AS orden_tipo
                 FROM abonos_creditos ac
                 INNER JOIN aplicacion_pagos ap ON ap.id = ac.aplicacion_pagos_id
                 LEFT JOIN banco b ON b.id = ac.banco_id
@@ -1707,6 +1747,7 @@ class ReporteVentasCobros extends Component
                                                                 INNER JOIN factura fo ON fo.id = nc.factura_id
                                 LEFT JOIN users u_nc ON u_nc.id = m.users_id
                                 WHERE m.factura_id IN ({$ph}) AND m.tipo = 'aplicacion'
+                                  AND nc.factura_id <> m.factura_id
 
                 UNION ALL
 
@@ -1719,7 +1760,10 @@ class ReporteVentasCobros extends Component
 
                                 UNION ALL
 
-                                    SELECT 'NOTA_CREDITO_APLICACION', nc.factura_id, m.created_at, nc.cai, m.monto,
+                                    SELECT CASE
+                                        WHEN nc.factura_id = m.factura_id THEN 'NOTA_CREDITO_APLICACION_MISMA_FACTURA'
+                                        ELSE 'NOTA_CREDITO_APLICACION'
+                                    END, nc.factura_id, m.created_at, nc.cai, m.monto,
                                             NULL, NULL, NULL, CONCAT('Aplicada automáticamente a factura ', fd.cai),
                                             COALESCE(u_nc.name,''), 'Aplicación automática', 6
                                 FROM nota_credito_movimientos m
@@ -1928,10 +1972,7 @@ class ReporteVentasCobros extends Component
             COALESCE(f.total, 0) AS total,
             COALESCE(ab.total_abonos, 0) AS abonos,
             0 AS pagos_directos,
-            CASE
-                WHEN apc.id IS NOT NULL THEN GREATEST(COALESCE(f.total,0) - COALESCE(apc.saldo,0), 0)
-                ELSE COALESCE(ab.total_abonos, 0)
-            END AS monto_pagado,
+            COALESCE(ab.total_abonos, 0) AS monto_pagado,
             CASE WHEN COALESCE(apc.estado_retencion_isv,0) = 2 THEN COALESCE(apc.retencion_isv_factura,0) ELSE 0 END AS monto_retencion,
             EXISTS (
                 SELECT 1 FROM factura_retencion_seguimiento frs
