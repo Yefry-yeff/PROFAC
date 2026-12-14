@@ -190,6 +190,17 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
 });
 
 Route::middleware(['auth:sanctum', 'verified', 'check.password.change'])->group(function () {
+    Route::get('/configuracion/api-paperland', [\App\Http\Controllers\PaperlandSettingsController::class, 'index']);
+    Route::post('/configuracion/api-paperland/guardar', [\App\Http\Controllers\PaperlandSettingsController::class, 'save']);
+    Route::post('/configuracion/api-paperland/generar-clave', [\App\Http\Controllers\PaperlandSettingsController::class, 'generate']);
+    Route::post('/configuracion/api-paperland/probar', [\App\Http\Controllers\PaperlandSettingsController::class, 'testConnection']);
+    Route::post('/configuracion/api-paperland/perfiles', [\App\Http\Controllers\PaperlandConnectionsController::class, 'save']);
+    Route::post('/configuracion/api-paperland/perfiles/probar', [\App\Http\Controllers\PaperlandConnectionsController::class, 'testProfile']);
+    Route::post('/configuracion/api-paperland/perfiles/{id}/activar', [\App\Http\Controllers\PaperlandConnectionsController::class, 'activate']);
+    Route::post('/configuracion/api-paperland/perfiles/{id}/eliminar', [\App\Http\Controllers\PaperlandConnectionsController::class, 'delete']);
+    Route::post('/configuracion/api-paperland/desactivar', [\App\Http\Controllers\PaperlandConnectionsController::class, 'deactivate']);
+    Route::post('/configuracion/api-paperland/control/{action}', [\App\Http\Controllers\PaperlandConnectionsController::class, 'control']);
+    Route::get('/configuracion/api-paperland/servicio', [\App\Http\Controllers\PaperlandConnectionsController::class, 'systemd']);
 
     //---------------------------------------FLUJO DE VENTAS-------------------------------//
     Route::get('/flujo/ventas', \App\Livewire\Flujo\Ventas::class)->name('flujo.ventas');
@@ -806,6 +817,12 @@ Route::middleware(['auth:sanctum', 'verified', 'check.password.change'])->group(
     Route::post('/translados/obtener/listado',      [HistorialTranslados::class, 'historialTranslados']);
     Route::post('/translados/obtener/por-traslado', [HistorialTranslados::class, 'historialPorTraslado']);
     Route::get('/translados/bodegas',               [HistorialTranslados::class, 'listarBodegas']);
+    Route::get('/translados/pos', [\App\Http\Controllers\PosIntegrationHistoryController::class, 'index']);
+    Route::get('/translados/pos/{uuid}', [\App\Http\Controllers\PosIntegrationHistoryController::class, 'detail']);
+    Route::get('/translados/pos/{uuid}/imprimir', [\App\Http\Controllers\PosIntegrationHistoryController::class, 'print']);
+    Route::post('/translados/pos/{uuid}/aprobar', [\App\Http\Controllers\PosIntegrationHistoryController::class, 'approve']);
+    Route::post('/translados/pos/{uuid}/rechazar', [\App\Http\Controllers\PosIntegrationHistoryController::class, 'reject']);
+    Route::post('/translados/pos/{uuid}/retorno', [\App\Http\Controllers\PosIntegrationHistoryController::class, 'confirmReturn']);
 
 
     //---------------------------------------------------------------------VENTAS--------------------------------------------------------------------------------//
@@ -834,7 +851,6 @@ Route::middleware(['auth:sanctum', 'verified', 'check.password.change'])->group(
     Route::post('/flujo/factura/confirmar', [FacturacionCorporativa::class, 'confirmarFacturaFlujo']);
     Route::post('/expo/liquidacion/confirmar', [FacturacionCorporativa::class, 'confirmarLiquidacionExpo']);
     Route::get('/ventas/corporativo/vendedores', [FacturacionCorporativa::class, 'listadoVendedores']);
-     Route::get('/detalle/venta/{id}', DetalleVenta::class)->middleware(\App\Http\Middleware\PermisoVerFactura::class);
     Route::get('/detalle/venta/{id}', DetalleVenta::class);
     Route::get('/detalle/venta/vendedor/{id}', DetalleVentaVendedor::class);
     Route::get('/lista/productos/factura/{id}', [DetalleVenta::class, 'listarProductosFactura']);
@@ -846,13 +862,14 @@ Route::middleware(['auth:sanctum', 'verified', 'check.password.change'])->group(
     Route::get('/venta/litsado/pagos/{id}', [Cobros::class, 'listarPagos']);
     Route::post('/venta/datos/compra', [Cobros::class, 'DatosCompra']);
     Route::post('/venta/cobro/eliminar', [Cobros::class, 'eliminarPago']);
-
-
-    Route::get('/ventas/Configuracion', Configuracion::class);
-Route::get('/factura/cooporativo/{idFactura}', [FacturacionCorporativa::class, 'imprimirFacturaCoorporativa']);
+    Route::get('/factura/cooporativo/{idFactura}', [FacturacionCorporativa::class, 'imprimirFacturaCoorporativa']);
     Route::get('/estatal/factura/{idFactura}', [FacturacionCorporativa::class, 'imprimirFacturaCoorporativa']);
     Route::get('/factura/cooporativoCopia/{idFactura}', [FacturacionCorporativa::class, 'imprimirFacturaCoorporativaCopia']);
     Route::get('/facturaCoor/actaRec/{idFactura}', [FacturacionCorporativa::class, 'imprimirActaCoorporativa']);
+
+
+    Route::get('/ventas/Configuracion', Configuracion::class);
+
 
     Route::get('/ventas/listado/comparacion', Comparacion::class);
     Route::post('/ventas/listado/uno', [Comparacion::class, 'listadoUno']);
@@ -905,9 +922,10 @@ Route::get('/factura/cooporativo/{idFactura}', [FacturacionCorporativa::class, '
     Route::post('/exonerado/venta/guardar', [VentasExoneradas::class, 'guardarVenta']);
     Route::get('/exonerado/ventas/lista', ListadoFacturasUnificado::class)->defaults('tipo', 'exonerado');
     Route::get('/exonerado/listas/facturas', [ListadoFacturasExonerads::class, 'listarFacturas']);
-Route::get('/exonerado/factura/{id}', [VentasExoneradas::class, 'imprimirFacturaExonerada']);
+    Route::get('/exonerado/factura/{id}', [VentasExoneradas::class, 'imprimirFacturaExonerada']);
     Route::get('/exonerado/facturaCopia/{id}', [VentasExoneradas::class, 'imprimirFacturaExoneradaCopia']);
     Route::get('/exonerado/actaRec/{id}', [VentasExoneradas::class, 'imprimirActarepExonerada']);
+
     Route::get('/exonerado/listar/codigos', [VentasExoneradas::class, 'obtenerCodigoExoneracion']);
 
 
