@@ -56,6 +56,7 @@ class ProductosPorBodegaExportTest extends TestCase
         Schema::create('bodega', function (Blueprint $table) {
             $table->id();
             $table->string('nombre');
+            $table->integer('estado_id')->default(1);
         });
         Schema::create('segmento', function (Blueprint $table) {
             $table->id();
@@ -85,16 +86,20 @@ class ProductosPorBodegaExportTest extends TestCase
             ['id' => 20, 'codigo_barra' => '009999999999', 'nombre' => 'Producto filtrado', 'marca_id' => 1, 'sub_categoria_id' => 1, 'isv' => 0, 'precio_base' => 50],
         ]);
         DB::table('bodega')->insert([
-            ['id' => 1, 'nombre' => 'Bodega A1'],
-            ['id' => 2, 'nombre' => 'Bodega Comayagua'],
+            ['id' => 1, 'nombre' => 'Bodega A1', 'estado_id' => 1],
+            ['id' => 2, 'nombre' => 'Bodega Comayagua', 'estado_id' => 1],
+            ['id' => 3, 'nombre' => 'Bodega sin existencia', 'estado_id' => 1],
+            ['id' => 4, 'nombre' => 'Bodega inactiva', 'estado_id' => 2],
         ]);
         DB::table('segmento')->insert([
             ['id' => 1, 'bodega_id' => 1],
             ['id' => 2, 'bodega_id' => 2],
+            ['id' => 3, 'bodega_id' => 4],
         ]);
         DB::table('seccion')->insert([
             ['id' => 1, 'segmento_id' => 1],
             ['id' => 2, 'segmento_id' => 2],
+            ['id' => 3, 'segmento_id' => 3],
         ]);
         DB::table('compra')->insert([
             ['id' => 1, 'estado_compra_id' => 1],
@@ -106,19 +111,53 @@ class ProductosPorBodegaExportTest extends TestCase
             ['producto_id' => 10, 'seccion_id' => 2, 'compra_id' => 1, 'cantidad_disponible' => 5],
             ['producto_id' => 10, 'seccion_id' => 2, 'compra_id' => 2, 'cantidad_disponible' => 99],
             ['producto_id' => 10, 'seccion_id' => 2, 'compra_id' => null, 'cantidad_disponible' => 0],
+            ['producto_id' => 10, 'seccion_id' => 3, 'compra_id' => 1, 'cantidad_disponible' => 25],
             ['producto_id' => 20, 'seccion_id' => 1, 'compra_id' => 1, 'cantidad_disponible' => 40],
         ]);
     }
 
-    public function test_groups_selected_products_by_warehouse_using_catalog_stock_rules(): void
+    public function test_pivots_selected_products_into_active_warehouse_columns(): void
     {
-        $rows = (new ProductosPorBodegaExport([10]))->query()->get();
+        $export = new ProductosPorBodegaExport([10]);
+        $rows = $export->query()->get();
 
-        $this->assertCount(2, $rows);
-        $this->assertSame(['Bodega A1', 'Bodega Comayagua'], $rows->pluck('bodega')->all());
-        $this->assertEquals([8.0, 5.0], $rows->pluck('existencia_bodega')->map(fn ($value) => (float) $value)->all());
-        $this->assertEquals([13.0, 13.0], $rows->pluck('existencia_total')->map(fn ($value) => (float) $value)->all());
-        $this->assertSame([10, 10], $rows->pluck('codigo')->map(fn ($value) => (int) $value)->all());
+        $this->assertCount(1, $rows);
+        $this->assertSame([
+            'CODIGO',
+            'CODIGO DE BARRA',
+            'PRODUCTO',
+            'MARCA',
+            'ISV',
+            'CATEGORIA',
+            'SUBCATEGORIA',
+            'Bodega A1',
+            'Bodega Comayagua',
+            'Bodega sin existencia',
+            'EXISTENCIA TOTAL',
+            'PRECIO BASE',
+        ], $export->headings());
+        $this->assertEquals(8.0, (float) $rows[0]->bodega_0);
+        $this->assertEquals(5.0, (float) $rows[0]->bodega_1);
+        $this->assertEquals(0.0, (float) $rows[0]->bodega_2);
+        $this->assertEquals(13.0, (float) $rows[0]->existencia_total);
+        $this->assertSame(10, (int) $rows[0]->codigo);
+        $fila = $export->map($rows[0]);
+        $this->assertEquals([8.0, 5.0, 0.0, 13.0], array_slice($fila, 7, 4));
+        $this->assertIsInt($fila[0]);
+        $this->assertIsFloat($fila[7]);
+        $this->assertIsFloat($fila[8]);
+        $this->assertIsFloat($fila[9]);
+        $this->assertIsFloat($fila[10]);
+        $this->assertIsFloat($fila[11]);
+        $this->assertSame([
+            'A' => '0',
+            'B' => '@',
+            'H' => '#,##0',
+            'I' => '#,##0',
+            'J' => '#,##0',
+            'K' => '#,##0',
+            'L' => 'L. #,##0.00',
+        ], $export->columnFormats());
     }
 
     public function test_catalog_query_aggregates_inventory_once_and_applies_the_same_filters(): void
@@ -133,6 +172,6 @@ class ProductosPorBodegaExportTest extends TestCase
         $this->assertCount(1, $rows);
         $this->assertSame(10, (int) $rows[0]->{'CODIGO'});
         $this->assertSame('001234567890', $rows[0]->{'CODIGO DE BARRA'});
-        $this->assertEquals(13.0, (float) $rows[0]->{'EXISTENCIA TOTAL'});
+        $this->assertEquals(38.0, (float) $rows[0]->{'EXISTENCIA TOTAL'});
     }
 }

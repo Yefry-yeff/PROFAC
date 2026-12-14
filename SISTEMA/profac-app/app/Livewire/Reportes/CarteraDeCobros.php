@@ -9,6 +9,7 @@ use Illuminate\Database\Query\Builder;
 use Carbon\CarbonImmutable;
 use App\Http\Controllers\MenuHelper;
 use App\Exports\CarteraCobrosExport;
+use App\Services\SaldoCobro;
 use Maatwebsite\Excel\Facades\Excel;
 use Livewire\Attributes\Locked;
 use App\Livewire\Ventas\FacturacionCorporativa;
@@ -147,31 +148,20 @@ class CarteraDeCobros extends Component
     private function cartera(bool $soloPendiente = true): Collection
     {
         $hoy = CarbonImmutable::today();
-        $cuentas = DB::table('aplicacion_pagos')->where('estado', 1)
-            ->selectRaw('MAX(id) AS id, factura_id')->groupBy('factura_id');
-        $cargo = 'CASE WHEN f.tipo_venta_id = 3 THEN f.sub_total ELSE f.total END';
-        $saldo = "ROUND(CASE WHEN ap.id IS NULL THEN $cargo
-            ELSE ap.saldo + $cargo - COALESCE(ap.total_factura_cargo, $cargo) END, 2)";
-
-        $query = DB::table('factura as f')
-            ->leftJoinSub($cuentas, 'ultima', fn ($join) => $join->on('ultima.factura_id', '=', 'f.id'))
-            ->leftJoin('aplicacion_pagos as ap', 'ap.id', '=', 'ultima.id')
+        $query = app(SaldoCobro::class)
+            ->consulta($soloPendiente)
             ->leftJoin('cliente as c', 'c.id', '=', 'f.cliente_id')
             ->leftJoin('users as a', 'a.id', '=', 'f.vendedor')
             ->leftJoin('users as t', 't.id', '=', 'f.users_id')
-            ->leftJoin('users as g', 'g.id', '=', 'f.gestor_entrega')
-            ->where('f.estado_venta_id', 1);
-        if ($soloPendiente) {
-            $query->where(fn ($q) => $q->whereNull('ap.estado_cerrado')->orWhere('ap.estado_cerrado', '<>', 2))
-                ->whereRaw("$saldo > 0");
-        }
+            ->leftJoin('users as g', 'g.id', '=', 'f.gestor_entrega');
 
         return $query
-            ->select('f.id', 'f.cliente_id', 'f.cai', 'f.numero_secuencia_cai', 'f.fecha_emision',
-                'f.fecha_vencimiento', 'f.vendedor as asesor_id', 'f.users_id as teleasesor_id',
-                'f.gestor_entrega as gestor_id', 'c.nombre as cliente', 'a.name as asesor',
-                't.name as teleasesor', 'g.name as gestor')
-            ->selectRaw("$saldo AS saldo")
+            ->addSelect(
+                'c.nombre as cliente',
+                'a.name as asesor',
+                't.name as teleasesor',
+                'g.name as gestor'
+            )
             ->get()->map(function ($fila) use ($hoy) {
                 $vencimiento = $fila->fecha_vencimiento && $fila->fecha_vencimiento !== '0000-00-00'
                     ? CarbonImmutable::parse($fila->fecha_vencimiento)->startOfDay() : null;

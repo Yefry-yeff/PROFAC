@@ -16,20 +16,18 @@ No se realizaron migraciones ni modificaciones de información en la base de dat
 
 La pantalla ya mostraba un catálogo con una fila por producto y una columna de existencia total. El requerimiento fue agregar una descarga adicional que permitiera conocer la distribución de esa existencia por bodega.
 
-El formato solicitado no utiliza una columna diferente por cada bodega. En su lugar, genera una fila por cada combinación:
+El reporte utiliza un formato horizontal:
 
-```text
-Producto + Bodega
-```
+- Cada producto aparece una sola vez.
+- Cada bodega activa (`bodega.estado_id = 1`) aparece como una columna.
+- Si un producto no tiene existencia en una bodega activa, la celda contiene cero.
+- Las columnas se agregan o eliminan automáticamente cuando cambia el estado de las bodegas.
 
 Ejemplo:
 
-| Código | Producto | Bodega | Existencia en bodega | Existencia total |
-|---:|---|---|---:|---:|
-| 9523 | Lonchera YOLO | Bodega A1 | 5 | 30 |
-| 9523 | Lonchera YOLO | Bodega A3 | 7 | 30 |
-| 9523 | Lonchera YOLO | Bodega Comayagua | 15 | 30 |
-| 9523 | Lonchera YOLO | Sala de Venta | 3 | 30 |
+| Código | Producto | Bodega A1 | Bodega A3 | Bodega Comayagua | Sala de Venta | Existencia total |
+|---:|---|---:|---:|---:|---:|---:|
+| 9523 | Lonchera YOLO | 5 | 7 | 15 | 3 | 30 |
 
 ## 3. Reglas del reporte Productos por Bodega
 
@@ -44,18 +42,20 @@ El archivo contiene las siguientes columnas:
 5. ISV.
 6. Categoría.
 7. Subcategoría.
-8. Bodega.
-9. Existencia en bodega.
-10. Existencia total.
+8. Una columna por cada bodega activa, ordenada por nombre.
+9. `SIN BODEGA`, únicamente cuando existan movimientos válidos sin ubicación.
+10. Existencia total en bodegas activas y sin ubicación.
 11. Precio base.
 
 ### 3.2 Agrupación
 
-- Cada fila representa un producto dentro de una bodega.
-- Si un producto tiene existencia en tres bodegas, aparece en tres filas.
+- Cada fila representa un producto.
+- Todas las bodegas activas aparecen como columnas, aunque un producto no tenga existencia en ellas.
+- Las celdas sin existencia contienen cero.
 - Las cantidades de diferentes secciones pertenecientes a la misma bodega se suman.
-- Los resultados se ordenan primero por nombre de bodega y después por nombre de producto.
-- Si un movimiento no tiene una ubicación de bodega válida, se identifica como `SIN BODEGA` para no ocultar existencia.
+- Los productos se ordenan por nombre y las columnas de bodega por nombre.
+- Si un movimiento no tiene una ubicación de bodega válida, se agrega la columna `SIN BODEGA` para no ocultar existencia.
+- Las bodegas inactivas no se muestran ni forman parte de la existencia total del reporte horizontal.
 
 ### 3.3 Existencias incluidas
 
@@ -65,9 +65,9 @@ Se conserva la lógica del catálogo original:
 - Se incluye la existencia proveniente de ajustes, identificados porque `recibido_bodega.compra_id` es nulo.
 - Se excluye la existencia proveniente de compras inactivas.
 - Los ajustes con cantidad cero no afectan el resultado.
-- Solo se exportan combinaciones producto+bodega cuya suma sea distinta de cero.
+- Solo se exportan productos que tengan una suma distinta de cero en al menos una bodega activa o en `SIN BODEGA`.
 
-La existencia total se calcula con las mismas reglas, pero agrupada únicamente por producto. Esto permite comprobar el total general contra las filas de las bodegas.
+La existencia total se calcula como la suma horizontal de las columnas de bodegas activas y, cuando corresponda, `SIN BODEGA`.
 
 ### 3.4 Códigos de barra
 
@@ -82,7 +82,7 @@ La columna **Código de barra** utiliza formato de texto en Excel. Esto evita qu
 - Encabezados en negrita.
 - Filtros automáticos en la primera fila.
 - Primera fila congelada.
-- Existencias con formato numérico.
+- Existencias con formato de número entero y cero visible cuando no hay existencia.
 - Precio base con formato contable en lempiras.
 - Columnas ajustadas automáticamente.
 
@@ -245,7 +245,7 @@ POST /reporte/reporteria/productos-por-bodega
 ```
 
 5. El servidor obtiene los IDs de todos los productos coincidentes.
-6. El exportador agrupa sus existencias por bodega.
+6. El exportador obtiene todas las bodegas activas y convierte sus existencias en columnas.
 7. Se genera `Productos_por_Bodega_YYYY-MM-DD_HH-mm-ss.xlsx`.
 8. El navegador descarga el archivo y oculta el overlay.
 
@@ -275,9 +275,11 @@ Responsabilidades:
 
 Responsabilidades:
 
-- Agrupar productos por bodega.
+- Generar una fila por producto.
+- Crear dinámicamente una columna por cada bodega activa.
+- Colocar cero cuando un producto no tenga existencia en una bodega.
 - Aplicar las reglas de compras activas y ajustes.
-- Excluir existencias agrupadas en cero.
+- Excluir bodegas inactivas del reporte horizontal.
 - Incluir existencia de bodega y existencia total.
 - Dar formato al archivo.
 
@@ -285,7 +287,10 @@ Responsabilidades:
 
 Pruebas incluidas:
 
-- Agrupación de un producto en varias bodegas.
+- Conversión de las bodegas activas a columnas.
+- Una sola fila por producto.
+- Cero para bodegas activas sin existencia.
+- Exclusión de bodegas inactivas.
 - Suma de compras activas y ajustes.
 - Exclusión de compras inactivas.
 - Exclusión de cantidades cero.

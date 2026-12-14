@@ -10,9 +10,11 @@ class ModelComisionPeriodo extends Model
     protected $primaryKey = 'id';
 
     protected $fillable = [
+        'comision_proyeccion_periodo_id',
         'periodo',
         'estado',
         'total_comision',
+        'total_comision_final',
         'total_comision_escala',
         'total_comision_politica_anterior',
         'total_comision_global',
@@ -27,6 +29,7 @@ class ModelComisionPeriodo extends Model
         'periodo'             => 'date',
         'fecha_conciliacion'  => 'datetime',
         'total_comision'      => 'decimal:2',
+        'total_comision_final' => 'decimal:4',
         'total_comision_escala' => 'decimal:2',
         'total_comision_politica_anterior' => 'decimal:2',
         'total_comision_global' => 'decimal:2',

@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\DB;
 
 class SaldoCobro
 {
-    public function pendientes(): Builder
+    public function consulta(bool $soloPendiente = true): Builder
     {
         $cuentas = DB::table('aplicacion_pagos')->where('estado', 1)
             ->selectRaw('MAX(id) as id, factura_id')->groupBy('factura_id');
@@ -17,15 +17,40 @@ class SaldoCobro
         $saldo = "ROUND(CASE WHEN ap.id IS NULL THEN $cargo - COALESCE(pv.pagado, 0)
             ELSE ap.saldo + $cargo - COALESCE(ap.total_factura_cargo, $cargo) END, 2)";
 
-        return DB::table('factura as f')
+        $query = DB::table('factura as f')
             ->leftJoinSub($cuentas, 'ultima', 'ultima.factura_id', '=', 'f.id')
             ->leftJoin('aplicacion_pagos as ap', 'ap.id', '=', 'ultima.id')
             ->leftJoinSub($pagos, 'pv', 'pv.factura_id', '=', 'f.id')
             ->where('f.estado_venta_id', 1)
-            ->where(fn ($q) => $q->whereNull('ap.estado_cerrado')->orWhere('ap.estado_cerrado', '<>', 2))
-            ->whereRaw("$saldo > 0")
-            ->select('f.id', 'f.cliente_id', 'f.nombre_cliente', 'f.cai', 'f.numero_secuencia_cai')
-            ->selectRaw("$saldo as saldo");
+            ->select(
+                'f.id',
+                'f.cliente_id',
+                'f.nombre_cliente',
+                'f.cai',
+                'f.numero_secuencia_cai',
+                'f.fecha_emision',
+                'f.fecha_vencimiento',
+                'f.vendedor as asesor_id',
+                'f.users_id as teleasesor_id',
+                'f.gestor_entrega as gestor_id',
+                'f.tipo_venta_id',
+                'ap.id as aplicacion_pagos_id',
+                'ap.estado_cerrado'
+            )
+            ->selectRaw("$cargo as cargo_actual, $saldo as saldo");
+
+        if ($soloPendiente) {
+            $query
+                ->where(fn ($q) => $q->whereNull('ap.estado_cerrado')->orWhere('ap.estado_cerrado', '<>', 2))
+                ->whereRaw("$saldo > 0");
+        }
+
+        return $query;
+    }
+
+    public function pendientes(): Builder
+    {
+        return $this->consulta();
     }
 
     public function opcionFactura(int $id, bool $pendiente): string
