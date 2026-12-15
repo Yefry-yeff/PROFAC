@@ -33,6 +33,11 @@ El cambio aplica solamente a operaciones nuevas. No se recalcularon ni modificar
 - Si la retencion termina de cerrar la factura, la fecha real de comision es la fecha y hora en que la retencion fue posteada en el sistema.
 - Ya no se usa la fecha del ultimo abono para fechar ese cierre.
 - La informacion original del comprobante y el seguimiento de la retencion permanecen disponibles para auditoria.
+- El monto sugerido es el ISV documentado de la factura menos el ISV de sus notas de credito aplicadas. Se calcula nuevamente al guardar; si excede el saldo pendiente, se rechaza y se informa la diferencia para revision.
+- Si existen notas con aplicaciones parciales o a otras facturas, el sistema solicita revision y no calcula la retencion hasta definir como distribuir su ISV.
+- Si queda saldo despues de aplicar la retencion, la factura permanece abierta. El monto de retencion aplicado se conserva al registrar movimientos posteriores.
+- La fecha del comprobante se captura en el formulario. La fecha y hora de registro se asignan automaticamente al confirmar, y determinan la fecha real para comisiones cuando la retencion cancela la factura.
+- Los historicos anteriores no se modifican. Sus nuevas fechas permanecen vacias.
 
 ### 2.3 Nota de credito
 
@@ -100,6 +105,8 @@ idx_ap_fecha_comision_efectiva
 ```
 
 El indice ayuda a las consultas que filtran cierres por periodo efectivo.
+
+La migracion `2026_12_15_000001_add_fechas_retencion_to_aplicacion_pagos.php` agrega los campos anulables `fecha_comprobante_retencion` (fecha del documento) y `fecha_registro_retencion` (fecha y hora real en el sistema), sin rellenar registros anteriores. El historico muestra ambas fechas cuando estan disponibles.
 
 ## 4. Compatibilidad historica
 

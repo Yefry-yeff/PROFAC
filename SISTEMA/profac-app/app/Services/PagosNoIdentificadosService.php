@@ -326,7 +326,8 @@ class PagosNoIdentificadosService
             $cambios = [
                 'saldo' => self::decimal($nuevoSaldo),
                 'total_factura_cargo' => (int) $factura->tipo_venta_id === 3 ? $factura->sub_total : $factura->total,
-                'retencion_isv_factura' => (int) $factura->tipo_venta_id === 3 ? 0 : $factura->isv,
+                'retencion_isv_factura' => DB::raw('CASE WHEN retencion_aplicada = 1 THEN retencion_isv_factura ELSE '
+                    . ((int) $factura->tipo_venta_id === 3 ? '0' : number_format((float) $factura->isv, 2, '.', '')) . ' END'),
                 'credito_abonos' => DB::raw('COALESCE(credito_abonos, 0) + ' . self::decimal($monto)),
                 'ultimo_usr_actualizo' => Auth::id(), 'updated_at' => now(),
             ];

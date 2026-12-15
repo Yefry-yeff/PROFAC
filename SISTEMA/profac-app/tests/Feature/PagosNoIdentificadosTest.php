@@ -952,6 +952,16 @@ class PagosNoIdentificadosTest extends TestCase
         \Carbon\Carbon::setTestNow();
     }
 
+    public function test_applying_deposit_preserves_adjusted_withholding_already_applied(): void
+    {
+        DB::table('aplicacion_pagos')->where('id', 1)->update([
+            'retencion_aplicada' => 1, 'estado_retencion_isv' => 2, 'retencion_isv_factura' => 80,
+        ]);
+        $pago = $this->registrar();
+        app(Pagos::class)->aplicar($this->solicitud([$pago], '100.00'));
+        $this->assertDatabaseHas('aplicacion_pagos', ['id' => 1, 'retencion_isv_factura' => 80]);
+    }
+
     public function test_filtering_by_reference_and_invoice_does_not_duplicate_deposits(): void
     {
         $datos = [

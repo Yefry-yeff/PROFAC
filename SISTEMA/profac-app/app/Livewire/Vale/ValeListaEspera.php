@@ -304,7 +304,8 @@ class ValeListaEspera extends Component
                 ->where('id', $aplicacionPago->id)
                 ->update([
                     'total_factura_cargo' => $factura->total,
-                    'retencion_isv_factura' => $factura->isv,
+                    'retencion_isv_factura' => (int) $aplicacionPago->retencion_aplicada === 1
+                        ? $aplicacionPago->retencion_isv_factura : $factura->isv,
                     'saldo' => round((float) $aplicacionPago->saldo + $diferenciaCargo, 2),
                     'ultimo_usr_actualizo' => Auth::user()->id,
                     'updated_at' => now(),
