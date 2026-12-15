@@ -88,6 +88,13 @@ class PagosNoIdentificadosTest extends TestCase
             $t->string('origen_fecha_comision', 50)->nullable();
             $t->timestamps();
         });
+        Schema::create('factura_retencion_seguimiento', function (Blueprint $t) {
+            $t->id();
+            $t->integer('factura_id');
+            $t->integer('aplicacion_pagos_id');
+            $t->string('estado');
+            $t->dateTime('fecha_resolucion')->nullable();
+        });
         Schema::create('abonos_creditos', function (Blueprint $t) {
             $t->integer('id', true); $t->integer('aplicacion_pagos_id'); $t->integer('factura_id');
             $t->integer('banco_id'); $t->integer('estado_abono'); $t->integer('id_tipo_pago_cobro');
@@ -340,7 +347,7 @@ class PagosNoIdentificadosTest extends TestCase
         $this->assertCount(1, $this->libroCobros(['fecha_desde' => '2026-01-31'])['data']);
     }
 
-    public function test_book_shows_unapplied_withholding_only_on_the_last_included_payment(): void
+    public function test_book_preserves_withholding_amount_and_tracks_its_resolution(): void
     {
         $this->prepararLibroCobros();
         $primero = $this->registrar('600.00', 1, '2026-01-05');
@@ -351,20 +358,31 @@ class PagosNoIdentificadosTest extends TestCase
 
         $ap = DB::table('aplicacion_pagos')->where('id', 1);
         $ap->update(['retencion_isv_factura' => 80]);
-        $this->assertSame([null, null, null], array_column($this->libroCobros()['data'], 'retencion_sin_aplicar'));
+        $this->assertEquals([null, 80, null], array_column($this->libroCobros()['data'], 'retencion_sin_aplicar'));
 
         $ap->update(['retencion_isv_factura' => 100]);
+        DB::table('factura_retencion_seguimiento')->insert([
+            'factura_id' => 1,
+            'aplicacion_pagos_id' => 1,
+            'estado' => 'pendiente',
+        ]);
         $data = $this->libroCobros()['data'];
         $this->assertCount(3, $data);
         $this->assertNull($data[0]['retencion_sin_aplicar']);
         $this->assertEquals(100, $data[1]['retencion_sin_aplicar']);
         $this->assertNull($data[2]['retencion_sin_aplicar']);
+        $this->assertSame([0, 1, 0], array_column($data, 'retencion_pendiente'));
+        $this->assertSame([null, null, null], array_column($data, 'fecha_retencion_aplicada'));
         $this->assertEquals(100, $this->libroCobros(['banco' => '1'])['data'][0]['retencion_sin_aplicar']);
 
         $excel = new \App\Exports\LibroCobrosExport($data, '2026-01-01', '2026-01-31');
         $rows = $excel->sheets()[0]->array();
-        $this->assertSame(['MONTO MOVIMIENTO', 'RETENCIÓN SIN APLICAR'], array_slice($rows[3], 8, 2));
+        $this->assertSame(
+            ['MONTO MOVIMIENTO', 'RETENCIÓN SIN APLICAR', 'RETENCIÓN', 'FECHA APLICACIÓN RETENCIÓN'],
+            array_slice($rows[3], 8, 4)
+        );
         $this->assertEquals(100, $rows[5][9]);
+        $this->assertSame('X', $rows[5][10]);
         $this->assertEquals(100, end($rows)[9]);
 
         $html = view('pdf.librocobrosrep', [
@@ -377,12 +395,18 @@ class PagosNoIdentificadosTest extends TestCase
         $dom = new \DOMDocument();
         @$dom->loadHTML('<?xml encoding="UTF-8">' . $html);
         $xpath = new \DOMXPath($dom);
-        $this->assertSame('RETENCIÓN SIN APLICAR', trim($xpath->evaluate('string((//th[text()="MONTO MOVIMIENTO"])[1]/following-sibling::th[1])')));
-        $this->assertSame('L 100.00', trim($xpath->evaluate('string((//table)[2]/tbody/tr/td[9])')));
-        $this->assertSame('L 100.00', trim($xpath->evaluate('string((//tfoot/tr)[last()]/td[3])')));
+        $this->assertSame('ESTADO', trim($xpath->evaluate('string((//th[text()="MONTO MOVIMIENTO"])[1]/following-sibling::th[1])')));
+        $this->assertSame(0, $xpath->query('//th[text()="FECHA APLICACIÓN RETENCIÓN"]')->length);
 
+        DB::table('factura_retencion_seguimiento')->update([
+            'estado' => 'aplicada',
+            'fecha_resolucion' => '2026-02-14 11:31:19',
+        ]);
         $ap->update(['estado_retencion_isv' => 2, 'retencion_aplicada' => 1]);
-        $this->assertSame([null, null, null], array_column($this->libroCobros()['data'], 'retencion_sin_aplicar'));
+        $aplicada = $this->libroCobros()['data'];
+        $this->assertEquals([null, 100, null], array_column($aplicada, 'retencion_sin_aplicar'));
+        $this->assertSame([0, 0, 0], array_column($aplicada, 'retencion_pendiente'));
+        $this->assertSame([null, '2026-02-14', null], array_column($aplicada, 'fecha_retencion_aplicada'));
     }
 
     public function test_book_exports_keep_pending_deposits_out_of_invoice_and_tax_totals(): void
@@ -400,10 +424,10 @@ class PagosNoIdentificadosTest extends TestCase
             $this->assertSame('2026-01-01', $pendiente[2]);
             $this->assertEquals(700, $pendiente[8]);
             $this->assertNull($pendiente[9]);
-            $this->assertSame('123', $pendiente[12]);
-            $this->assertSame([null, null, null, null, null, null], array_slice($pendiente, 14, 6));
+            $this->assertSame('123', $pendiente[14]);
+            $this->assertSame([null, null, null, null, null, null], array_slice($pendiente, 16, 6));
             $this->assertEquals(1000, end($rows)[8]);
-            $this->assertEquals(700, end($rows)[20]);
+            $this->assertEquals(700, end($rows)[22]);
         }
         $html = view('pdf.librocobrosrep', [
             'data' => $data, 'tipo' => 3, 'fechaInicio' => '2026-01-01', 'fechaFinal' => '2026-01-31',

@@ -25,15 +25,15 @@ use PhpOffice\PhpSpreadsheet\Style\Alignment;
 /**
  * Libro de Cobros — Conciliación Bancaria
  *
- * Columnas base (A–U, 21 cols):
+ * Columnas base (A–W, 23 cols):
  *  A  Fecha Venta     B  Fecha Vcto.     C  Fecha Pago
  *  D  Cliente         E  Asesor Comercial F Teleasesor
  *  G  Gestor Entregas  H  N° Factura      I  Monto Movimiento
- *  J  Retención sin aplicar               K  Estado
- *  L  Banco           M  Cuenta          N  Observaciones
- *  O  Exonerado       P  Gravado         Q  Exento
- *  R  Sub Total       S  ISV             T  Total Factura
- *  U  Otro
+ *  J  Retención sin aplicar K Retención    L Fecha aplicación retención
+ *  M  Estado          N  Banco            O Cuenta          P Observaciones
+ *  Q  Exonerado       R  Gravado          S Exento
+ *  T  Sub Total       U  ISV              V Total Factura
+ *  W  Otro
  */
 class LibroCobrosExport implements Export, WithMultipleSheets
 {
@@ -140,7 +140,7 @@ class LibroCobrosSheet extends DefaultValueBinder implements FromArray, WithStyl
 
     public function bindValue(Cell $cell, mixed $value): bool
     {
-        $accountColumn = $this->column('M');
+        $accountColumn = $this->column('O');
         if ($cell->getRow() >= 5 && $cell->getColumn() === $accountColumn && $value !== null) {
             $cell->setValueExplicit((string) $value, DataType::TYPE_STRING);
 
@@ -162,7 +162,7 @@ class LibroCobrosSheet extends DefaultValueBinder implements FromArray, WithStyl
         $out = [];
 
         /* ── Fila 1 — empresa ── */
-        $columnCount = Coordinate::columnIndexFromString($this->column('U'));
+        $columnCount = Coordinate::columnIndexFromString($this->column('W'));
         $r1 = array_fill(0, $columnCount, '');
         $r1[0] = 'DISTRIBUCIONES VALENCIA   |   RTN: 08011986138652';
         $out[] = $r1;
@@ -182,7 +182,7 @@ class LibroCobrosSheet extends DefaultValueBinder implements FromArray, WithStyl
         $headers = [
             'FECHA VENTA', 'FECHA VCTO.', 'FECHA PAGO',
             'CLIENTE', 'ASESOR COMERCIAL', 'TELEASESOR', 'GESTOR DE ENTREGAS', 'N° FACTURA',
-            'MONTO MOVIMIENTO', 'RETENCIÓN SIN APLICAR', 'ESTADO',
+            'MONTO MOVIMIENTO', 'RETENCIÓN SIN APLICAR', 'RETENCIÓN', 'FECHA APLICACIÓN RETENCIÓN', 'ESTADO',
             'BANCO', 'CUENTA', 'OBSERVACIONES',
             'EXONERADO', 'GRAVADO', 'EXENTO',
             'SUB TOTAL', 'ISV', 'TOTAL FACTURA',
@@ -233,6 +233,8 @@ class LibroCobrosSheet extends DefaultValueBinder implements FromArray, WithStyl
                 $r['factura']           ?? '',
                 $montoMovimiento,
                 $retencion,
+                (int) ($r['retencion_pendiente'] ?? 0) === 1 ? 'X' : '',
+                $r['fecha_retencion_aplicada'] ?? '',
                 ($r['estado_factura'] ?? '') === 'PAGADA' ? 'COMPLETO' : ($r['estado_factura'] ?? ''),
                 $r['banco']             ?? '',
                 $r['cuenta_banco']      ?? '',
@@ -264,17 +266,17 @@ class LibroCobrosSheet extends DefaultValueBinder implements FromArray, WithStyl
         }
 
         /* ── Fila totales generales ── */
-        $totRow     = array_fill(0, 21, '');
+        $totRow     = array_fill(0, 23, '');
         $totRow[0]  = 'TOTALES';
         $totRow[8]  = $grandCobrado;
         $totRow[9]  = $grandRetencion;
-        $totRow[14] = $grandExon;
-        $totRow[15] = $grandGrav;
-        $totRow[16] = $grandExen;
-        $totRow[17] = $grandSub;
-        $totRow[18] = $grandIsv;
-        $totRow[19] = $grandFact;
-        $totRow[20] = $grandOtro;
+        $totRow[16] = $grandExon;
+        $totRow[17] = $grandGrav;
+        $totRow[18] = $grandExen;
+        $totRow[19] = $grandSub;
+        $totRow[20] = $grandIsv;
+        $totRow[21] = $grandFact;
+        $totRow[22] = $grandOtro;
         if ($this->promerica) {
             $detalle = [$grandRecibido, $grandComision, $grandBanco];
             if ($this->paperland) {
@@ -291,9 +293,9 @@ class LibroCobrosSheet extends DefaultValueBinder implements FromArray, WithStyl
     {
         $baseWidths = [
             'A' => 12, 'B' => 12, 'C' => 12, 'D' => 32, 'E' => 20,
-            'F' => 20, 'G' => 20, 'H' => 20, 'I' => 14, 'J' => 18, 'K' => 10,
-            'L' => 20, 'M' => 18, 'N' => 28, 'O' => 13, 'P' => 13,
-            'Q' => 13, 'R' => 13, 'S' => 12, 'T' => 14, 'U' => 14,
+            'F' => 20, 'G' => 20, 'H' => 20, 'I' => 14, 'J' => 18, 'K' => 11,
+            'L' => 18, 'M' => 10, 'N' => 20, 'O' => 18, 'P' => 28,
+            'Q' => 13, 'R' => 13, 'S' => 13, 'T' => 13, 'U' => 12, 'V' => 14, 'W' => 14,
         ];
         $widths = [];
         foreach ($baseWidths as $column => $width) {
@@ -311,7 +313,7 @@ class LibroCobrosSheet extends DefaultValueBinder implements FromArray, WithStyl
 
     public function styles(Worksheet $sheet): ?array
     {
-        $lc = $this->column('U');
+        $lc = $this->column('W');
         $sheet->mergeCells("A1:{$lc}1");
         $sheet->mergeCells("A2:{$lc}2");
         $sheet->mergeCells("A3:{$lc}3");
@@ -347,19 +349,19 @@ class LibroCobrosSheet extends DefaultValueBinder implements FromArray, WithStyl
             AfterSheet::class => function (AfterSheet $event) {
                 $sheet   = $event->sheet->getDelegate();
                 $lastRow = $sheet->getHighestRow();
-                $lc = $this->column('U');
-                $moneyColumns = array_map($this->column(...), ['I', 'J', 'O', 'P', 'Q', 'R', 'S', 'T', 'U']);
+                $lc = $this->column('W');
+                $moneyColumns = array_map($this->column(...), ['I', 'J', 'Q', 'R', 'S', 'T', 'U', 'V', 'W']);
                 if ($this->promerica) {
                     array_push($moneyColumns, 'I', 'J', 'K');
                 }
                 if ($this->paperland) {
                     $moneyColumns[] = 'L';
                 }
-                $textColumns = array_map($this->column(...), ['D', 'E', 'F', 'G', 'H', 'L', 'M', 'N']);
-                $stateColumn = $this->column('K');
-                $accountColumn = $this->column('M');
+                $textColumns = array_map($this->column(...), ['D', 'E', 'F', 'G', 'H', 'K', 'N', 'O', 'P']);
+                $stateColumn = $this->column('M');
+                $accountColumn = $this->column('O');
                 $netColumn = $this->column('I');
-                $separatorColumn = $this->column('O');
+                $separatorColumn = $this->column('Q');
 
                 if ($lastRow < 5) return;
 
@@ -443,7 +445,7 @@ class LibroCobrosSheet extends DefaultValueBinder implements FromArray, WithStyl
 
                     $estado = (string)($sheet->getCell("{$stateColumn}{$row}")->getValue() ?? '');
                     if (in_array(strtoupper($estado), ['PAGADA', 'COMPLETO'], true)) {
-                        $sheet->getStyle("A{$row}:" . $this->column('N') . "{$row}")->getFill()
+                        $sheet->getStyle("A{$row}:" . $this->column('P') . "{$row}")->getFill()
                             ->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('F0FDF4');
                         $sheet->getStyle("{$separatorColumn}{$row}:{$lc}{$row}")->getFill()
                             ->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('DCFCE7');

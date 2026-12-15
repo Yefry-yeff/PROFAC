@@ -780,7 +780,7 @@ class Pagos extends Component
                         $fechaPagoComision = null;
                         $fuenteFechaComision = null;
 
-                        if ($retencionAplica && $apPostRetencion && $saldoPost <= 0.0001) {
+                        if ($retencionAplica && $apPostRetencion && abs(round($saldoPost, 2)) <= 0.01) {
                             $cierraPorRetencion = true;
                             DB::table('aplicacion_pagos')
                                 ->where('id', (int) $request->codAplicPago)
@@ -1675,7 +1675,7 @@ class Pagos extends Component
                        if ($creditoCli->credito_inicial !=0) {
                         $creditoActual = (string) ($creditoCli->credito ?? '0');
                         $creditoActualCentavos = $creditoActual !== ''
-                            ? ComisionDepositoPromerica::centavos($creditoActual)
+                            ? ComisionDepositoPromerica::centavosConSigno($creditoActual)
                             : 0;
                         $homologoCredito = ComisionDepositoPromerica::decimal(
                             $creditoActualCentavos + $desglose['monto_aplicado']

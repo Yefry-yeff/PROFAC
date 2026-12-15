@@ -573,6 +573,35 @@ class Librocobrosrep extends Component
                                 LEFT JOIN tipo_pago_cobro tpc ON tpc.id = m.tipo_pago_cobro_id
                                 WHERE m.tipo = 'reembolso'
                                     AND DATE(m.fecha_movimiento) <= ?
+            ), retenciones AS (
+                SELECT
+                    ap.factura_id,
+                    MAX(
+                        CASE
+                            WHEN COALESCE(ap.retencion_isv_factura, 0) > 0
+                                THEN ROUND(ap.retencion_isv_factura, 2)
+                            ELSE NULL
+                        END
+                    ) AS retencion_sin_aplicar,
+                    MAX(
+                        CASE
+                            WHEN frs.estado = 'pendiente' THEN 1
+                            ELSE 0
+                        END
+                    ) AS retencion_pendiente,
+                    MAX(
+                        CASE
+                            WHEN frs.estado = 'aplicada'
+                                THEN DATE(frs.fecha_resolucion)
+                            ELSE NULL
+                        END
+                    ) AS fecha_retencion_aplicada
+                FROM aplicacion_pagos ap
+                LEFT JOIN factura_retencion_seguimiento frs
+                    ON frs.factura_id = ap.factura_id
+                   AND frs.aplicacion_pagos_id = ap.id
+                WHERE ap.estado = 1
+                GROUP BY ap.factura_id
             ), calculados AS (
                 SELECT
                     mov.*,
@@ -611,18 +640,27 @@ class Librocobrosrep extends Component
                 COALESCE(NULLIF(TRIM(c.cai), ''), c.numero_secuencia_cai) AS factura,
                 c.monto_cobrado,
                 CASE
-                    WHEN c.tipo_venta_id <> 3
-                        AND COALESCE(ap.estado_cerrado, 0) <> 2
-                        AND COALESCE(ap.estado_retencion_isv, 0) <> 2
-                        AND COALESCE(ap.retencion_aplicada, 0) = 0
-                        AND ROUND(ap.retencion_isv_factura, 2) > 0
-                        AND ROUND(ap.saldo, 2) = ROUND(ap.retencion_isv_factura, 2)
-                        AND ROW_NUMBER() OVER (
-                            PARTITION BY c.factura_id
-                            ORDER BY c.fecha_orden DESC, c.movimiento_id DESC
-                        ) = 1
-                    THEN ROUND(ap.retencion_isv_factura, 2)
+                    WHEN ROW_NUMBER() OVER (
+                        PARTITION BY c.factura_id
+                        ORDER BY c.fecha_orden DESC, c.movimiento_id DESC
+                    ) = 1
+                    THEN r.retencion_sin_aplicar
                 END AS retencion_sin_aplicar,
+                CASE
+                    WHEN ROW_NUMBER() OVER (
+                        PARTITION BY c.factura_id
+                        ORDER BY c.fecha_orden DESC, c.movimiento_id DESC
+                    ) = 1
+                    THEN COALESCE(r.retencion_pendiente, 0)
+                    ELSE 0
+                END AS retencion_pendiente,
+                CASE
+                    WHEN ROW_NUMBER() OVER (
+                        PARTITION BY c.factura_id
+                        ORDER BY c.fecha_orden DESC, c.movimiento_id DESC
+                    ) = 1
+                    THEN r.fecha_retencion_aplicada
+                END AS fecha_retencion_aplicada,
                 CASE
                     WHEN ac_reporte.monto_recibido IS NOT NULL THEN ac_reporte.monto_recibido
                     WHEN pnia.id = primera.id THEN pni.monto_original
@@ -671,10 +709,6 @@ class Librocobrosrep extends Component
                 c.orden_tipo AS _orden_tipo,
                 c.movimiento_id AS _movimiento_id
             FROM calculados c
-            LEFT JOIN aplicacion_pagos ap ON ap.id = (
-                SELECT MAX(ap_activa.id) FROM aplicacion_pagos ap_activa
-                WHERE ap_activa.factura_id = c.factura_id AND ap_activa.estado = 1
-            )
             LEFT JOIN abonos_creditos ac_reporte ON ac_reporte.id = c.movimiento_id AND c.orden_tipo = 1
             LEFT JOIN pni_aplicaciones pnia ON pnia.abono_id = ac_reporte.id
             LEFT JOIN pagos_no_identificados pni ON pni.id = pnia.pago_id
@@ -684,6 +718,7 @@ class Librocobrosrep extends Component
                 INNER JOIN abonos_creditos aplicado ON aplicado.id = pa.abono_id AND aplicado.estado_abono = 1
                 GROUP BY pa.pago_id
             ) primera ON primera.pago_id = pni.id
+            LEFT JOIN retenciones r ON r.factura_id = c.factura_id
             LEFT JOIN users u ON u.id = c.vendedor
             LEFT JOIN users tele ON tele.id = c.users_id
             LEFT JOIN users gestor ON gestor.id = c.gestor_entrega
@@ -732,6 +767,8 @@ class Librocobrosrep extends Component
                 '' AS asesor_comercial, '' AS teleasesor, '' AS gestor_entrega, '' AS factura,
                 p.saldo_disponible AS monto_cobrado,
                 NULL AS retencion_sin_aplicar,
+                0 AS retencion_pendiente,
+                NULL AS fecha_retencion_aplicada,
                 CASE WHEN EXISTS (SELECT 1 FROM pni_aplicaciones pa WHERE pa.pago_id = p.id)
                     THEN 0 ELSE p.monto_original END AS monto_recibido,
                 CASE WHEN EXISTS (SELECT 1 FROM pni_aplicaciones pa WHERE pa.pago_id = p.id)
