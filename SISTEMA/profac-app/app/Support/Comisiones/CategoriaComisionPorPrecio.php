@@ -35,7 +35,7 @@ class CategoriaComisionPorPrecio
             ->whereIn('ppc.producto_id', $productos)
             ->whereIn('cp.cliente_categoria_escala_id', $categoriasCliente)
             ->where('cp.estado_id', 1)
-            ->orderByRaw('CASE WHEN ppc.estado_id = 1 THEN 0 ELSE 1 END')
+            ->where('ppc.estado_id', 1)
             ->orderByDesc('ppc.id')
             ->get([
                 'ppc.id',

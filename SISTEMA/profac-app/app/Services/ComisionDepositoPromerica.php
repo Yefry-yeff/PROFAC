@@ -65,6 +65,42 @@ class ComisionDepositoPromerica
         return intdiv($montoRecibido * 26 + 500, 1000);
     }
 
+    public static function montoMovimientoLibroCobros(
+        string $montoAbonado,
+        ?string $montoRecibido,
+        ?string $comisionCobrada,
+        bool $esPromericaDirecto,
+        ?string $montoOriginalPagoNoIdentificado = null
+    ): string {
+        $abonado = self::centavos($montoAbonado);
+
+        if (!$esPromericaDirecto) {
+            return self::decimal($abonado);
+        }
+
+        $recibido = $montoRecibido !== null
+            ? self::centavos($montoRecibido)
+            : null;
+
+        if ($montoOriginalPagoNoIdentificado !== null) {
+            $base = $recibido ?? self::centavos($montoOriginalPagoNoIdentificado);
+
+            return self::decimal($base - self::comisionBancoCentavos($base));
+        }
+
+        $comision = $comisionCobrada !== null
+            ? self::centavos($comisionCobrada)
+            : 0;
+        if ($comision === 0) {
+            $baseComision = $recibido ?? intdiv($abonado * 100 + 48, 97);
+            $comision = self::desgloseCentavos($baseComision, true)['comision_cobrada'];
+        }
+
+        return self::decimal(
+            $abonado + $comision - self::comisionBancoCentavos($abonado)
+        );
+    }
+
     public static function centavos(string $monto): int
     {
         if (!preg_match('/^\d{1,10}(?:\.\d{1,2})?$/D', $monto)) {

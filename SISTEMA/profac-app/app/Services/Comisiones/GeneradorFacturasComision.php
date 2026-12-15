@@ -5,6 +5,8 @@ namespace App\Services\Comisiones;
 use Illuminate\Support\Facades\DB;
 use App\Models\Comisiones\Escalado\modelproducto_comision;
 use App\Support\Comisiones\CategoriaComisionPorPrecio;
+use App\Support\Comisiones\CategoriasExpoFactura;
+use App\Support\Comisiones\PrecioComisionProyeccion;
 
 class GeneradorFacturasComision
 {
@@ -238,6 +240,7 @@ class GeneradorFacturasComision
             )
             ->selectRaw(
                 'COALESCE(SUM(vp.cantidad_s), SUM(vp.cantidad)) as cantidad,
+                 SUM(vp.sub_total_s) as subtotal_facturado,
                  vp.precio_unidad,
                  vp.precioSeleccionado,
                  COALESCE(NULLIF(vp.precioSeleccionado, 0), vp.precio_unidad) as precio_para_comision,
@@ -260,6 +263,7 @@ class GeneradorFacturasComision
             $productos->pluck('producto_id'),
             [$clienteCategoriaEscalaId]
         );
+        $categoriasExpo = CategoriasExpoFactura::cargar([$facturaId]);
 
         $cantidadesDevueltasFactura = $this->cantidadesDevueltasPorLinea($facturaId);
 
@@ -294,7 +298,21 @@ class GeneradorFacturasComision
                     continue;
                 }
 
-                $precioVendido = (float) ($prod->precio_para_comision ?? $prod->precio_unidad ?? 0);
+                $cantidadVendida = (float) ($prod->cantidad ?? 0);
+                $precioResuelto = PrecioComisionProyeccion::resolver(
+                    $cantidadVendida,
+                    (float) ($prod->precio_unidad ?? 0),
+                    (float) ($prod->precioSeleccionado ?? 0),
+                    $cantidadVendida > 0 && $prod->subtotal_facturado !== null
+                        ? (float) $prod->subtotal_facturado / $cantidadVendida
+                        : null,
+                    CategoriasExpoFactura::contiene(
+                        $categoriasExpo,
+                        $facturaId,
+                        (int) $prod->categoria_precios_id
+                    )
+                );
+                $precioVendido = (float) $precioResuelto['precio_categoria'];
                 $categoriaAjustada = $resolverCategoria->resolver(
                     $clienteCategoriaEscalaId,
                     (int) $prod->producto_id,
@@ -323,7 +341,7 @@ class GeneradorFacturasComision
                     continue;
                 }
 
-                $precioParaComision = (float) ($prod->precio_para_comision ?? $prod->precio_unidad ?? 0);
+                $precioParaComision = (float) $precioResuelto['precio_comision'];
                 $pct        = (float) $escala[$key]->porcentaje_comision;
                 $montoLinea = round(($pct / 100) * $precioParaComision * $cantidadComisionable, 4);
                 $totalTarget += $montoLinea;

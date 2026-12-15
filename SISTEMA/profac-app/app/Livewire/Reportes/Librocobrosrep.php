@@ -399,6 +399,7 @@ class Librocobrosrep extends Component
                     $request->input('banco_id',    $request->input('banco')),
                     $request->filled('factura') ? $request->input('factura') : null
                 );
+                $data = $this->marcarOrigenExpo($data);
             } else {
                 $data = DB::select("CALL sp_reportesxfecha(?, ?, ?)", [$tipo, $fechaInicio, $fechaFinal]);
             }
@@ -421,6 +422,36 @@ class Librocobrosrep extends Component
                 'errorTh' => $e->getMessage(),
             ], 500);
         }
+    }
+
+    private function marcarOrigenExpo(array $data): array
+    {
+        $facturaIds = collect($data)
+            ->pluck('_factura_id')
+            ->map(fn($facturaId) => (int) $facturaId)
+            ->filter(fn($facturaId) => $facturaId > 0)
+            ->unique()
+            ->values()
+            ->all();
+
+        $facturasExpo = empty($facturaIds)
+            ? []
+            : DB::table('historico_flujo as hf')
+                ->join('expo_cotizacion as ec', 'ec.flujo_id', '=', 'hf.flujo_id')
+                ->whereIn('hf.tramite_id', $facturaIds)
+                ->whereIn('hf.tipo_tramite_id', [3, 5])
+                ->distinct()
+                ->pluck('hf.tramite_id')
+                ->map(fn($facturaId) => (int) $facturaId)
+                ->flip()
+                ->all();
+
+        foreach ($data as $row) {
+            $facturaId = (int) ($row->_factura_id ?? 0);
+            $row->es_expo = isset($facturasExpo[$facturaId]) ? 'SI' : 'NO';
+        }
+
+        return $data;
     }
 
     private function queryTipo3Data(
@@ -779,6 +810,7 @@ class Librocobrosrep extends Component
                 ROUND(CASE WHEN COALESCE(c.total, 0) > 0 THEN c.monto_cobrado * COALESCE(c.sub_total, 0) / c.total ELSE c.monto_cobrado END, 2) AS subtotal,
                 ROUND(CASE WHEN c.tipo_venta_id = 3 OR COALESCE(c.total, 0) <= 0 THEN 0 ELSE c.monto_cobrado - (c.monto_cobrado * COALESCE(c.sub_total, 0) / c.total) END, 2) AS isv,
                 c.monto_cobrado AS total_factura,
+                c.factura_id AS _factura_id,
                 c.cliente_id AS _cliente_id,
                 c.vendedor AS _vendedor_id,
                 c._banco_id,
@@ -854,7 +886,7 @@ class Librocobrosrep extends Component
                 b.nombre AS banco, p.cuenta_bancaria AS cuenta_banco,
                 p.observaciones, NULL AS exonerado, NULL AS gravado,
                 NULL AS excento, NULL AS subtotal, NULL AS isv, NULL AS total_factura,
-                p.cliente_id AS _cliente_id, NULL AS _vendedor_id, p.banco_id AS _banco_id,
+                NULL AS _factura_id, p.cliente_id AS _cliente_id, NULL AS _vendedor_id, p.banco_id AS _banco_id,
                 p.fecha_pago AS _fecha_orden, 5 AS _orden_tipo, p.id AS _movimiento_id
             ");
         $sql = 'SELECT * FROM (' . $sql . ' UNION ALL ' . $depositos->toSql() . ') reporte'

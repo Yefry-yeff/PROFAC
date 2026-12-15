@@ -21,7 +21,9 @@ use App\Models\Comisiones\ModelComisionPeriodo;
 use App\Services\Comisiones\GeneradorFacturasComision;
 use App\Services\Comisiones\AplicadorRetencionesMora;
 use App\Services\Comisiones\ProcesadorComisiones;
+use App\Services\ComisionDepositoPromerica;
 use App\Support\Comisiones\CategoriaComisionPorPrecio;
+use App\Support\Comisiones\CategoriasExpoFactura;
 use App\Support\Comisiones\PrecioComisionProyeccion;
 use App\Support\Comisiones\ProyeccionEspecial15;
 
@@ -1538,31 +1540,14 @@ class ReportesComisionesGenerales extends Component
                          cp.cliente_categoria_escala_id as categoria_cliente_precio_id")
             ->get();
 
-        $categoriasExpoPorFactura = DB::table('prefactura_auditoria as pa')
-            ->join('prefactura as pf', 'pf.id', '=', 'pa.prefactura_id')
-            ->join('expo_cotizacion as ec', 'ec.cotizacion_id', '=', 'pf.cotizacion_id')
-            ->join('expo_escala as ee', 'ee.expo_id', '=', 'ec.expo_id')
-            ->whereIn('pa.factura_id', $facturaIds)
-            ->select('pa.factura_id', 'ee.escala_id')
-            ->distinct()
-            ->get()
-            ->concat(
-                DB::table('venta_has_producto as vhp')
-                    ->join('cotizacion_has_producto as chp', 'chp.id', '=', 'vhp.cotizacion_has_producto_id')
-                    ->join('expo_cotizacion as ec', 'ec.cotizacion_id', '=', 'chp.cotizacion_id')
-                    ->join('expo_escala as ee', 'ee.expo_id', '=', 'ec.expo_id')
-                    ->whereIn('vhp.factura_id', $facturaIds)
-                    ->select('vhp.factura_id', 'ee.escala_id')
-                    ->distinct()
-                    ->get()
-            )
-            ->mapWithKeys(fn($fila) => [
-                (int) $fila->factura_id . '|' . (int) $fila->escala_id => true,
-            ]);
+        $categoriasExpoPorFactura = CategoriasExpoFactura::cargar($facturaIds);
 
         $lineasFactura->each(function ($linea) use ($categoriasExpoPorFactura) {
-            $clave = (int) $linea->factura_id . '|' . (int) $linea->categoria_precios_id;
-            $linea->es_categoria_expo = isset($categoriasExpoPorFactura[$clave]);
+            $linea->es_categoria_expo = CategoriasExpoFactura::contiene(
+                $categoriasExpoPorFactura,
+                (int) $linea->factura_id,
+                (int) $linea->categoria_precios_id
+            );
             $cantidadFacturada = (float) ($linea->cantidad ?? 0);
             $linea->precio_facturado_unitario = $cantidadFacturada > 0 && $linea->subtotal_facturado !== null
                 ? (float) $linea->subtotal_facturado / $cantidadFacturada
@@ -3608,6 +3593,65 @@ class ReportesComisionesGenerales extends Component
         ];
     }
 
+    private function cobrosLibroPorFactura(array $facturaIds, string $fechaInicio, string $fechaFinal)
+    {
+        $ids = collect($facturaIds)
+            ->map(fn($facturaId) => (int) $facturaId)
+            ->filter(fn($facturaId) => $facturaId > 0)
+            ->unique()
+            ->values()
+            ->all();
+
+        if (empty($ids)) {
+            return collect();
+        }
+
+        $abonos = DB::table('abonos_creditos as ac')
+            ->join('banco as b', 'b.id', '=', 'ac.banco_id')
+            ->leftJoin('pni_aplicaciones as pnia', 'pnia.abono_id', '=', 'ac.id')
+            ->leftJoin('pagos_no_identificados as pni', 'pni.id', '=', 'pnia.pago_id')
+            ->whereIn('ac.factura_id', $ids)
+            ->where('ac.estado_abono', 1)
+            ->whereBetween(DB::raw('DATE(ac.fecha_pago)'), [$fechaInicio, $fechaFinal])
+            ->select([
+                'ac.id as abono_id',
+                'ac.factura_id',
+                'ac.monto_abonado',
+                'ac.monto_recibido',
+                'ac.comision_cobrada',
+                'b.nombre as banco',
+                'b.cuenta as cuenta_banco',
+                'pni.id as pago_no_identificado_id',
+                'pni.monto_original as monto_original_pago_no_identificado',
+            ])
+            ->get()
+            ->unique('abono_id');
+
+        $totalesCentavos = [];
+        foreach ($abonos as $abono) {
+            $facturaId = (int) $abono->factura_id;
+            $esPromericaDirecto = ComisionDepositoPromerica::esPromerica($abono->banco)
+                && trim((string) $abono->cuenta_banco) === '80000000578176';
+            $movimiento = ComisionDepositoPromerica::montoMovimientoLibroCobros(
+                (string) $abono->monto_abonado,
+                $abono->monto_recibido !== null ? (string) $abono->monto_recibido : null,
+                $abono->comision_cobrada !== null ? (string) $abono->comision_cobrada : null,
+                $esPromericaDirecto,
+                $abono->pago_no_identificado_id !== null
+                    ? (string) $abono->monto_original_pago_no_identificado
+                    : null
+            );
+            $totalesCentavos[$facturaId] = ($totalesCentavos[$facturaId] ?? 0)
+                + ComisionDepositoPromerica::centavos($movimiento);
+        }
+
+        return collect($totalesCentavos)->map(
+            fn(int $centavos) => (object) [
+                'cobrado' => (float) ComisionDepositoPromerica::decimal($centavos),
+            ]
+        );
+    }
+
     private function construirNominaEspecial15(array $rows, array $totales, array $politicaAnterior, string $fi, string $ff, int $usuarioId, string $generadoPor): ProyeccionNominaSheet
     {
         $empleado = (string) (DB::table('users')->where('id', $usuarioId)->value('name') ?? ('Usuario #' . $usuarioId));
@@ -3672,15 +3716,7 @@ class ReportesComisionesGenerales extends Component
 
         $facturaIds = array_keys($mesPorFactura);
         if (!empty($facturaIds)) {
-            $cobros = DB::table('abonos_creditos as ac')
-                ->whereIn('ac.factura_id', $facturaIds)
-                ->where('ac.estado_abono', 1)
-                ->whereNotIn('ac.banco_id', [12, 13])
-                ->whereBetween(DB::raw('DATE(ac.fecha_pago)'), [$fi, $ff])
-                ->groupBy('ac.factura_id')
-                ->selectRaw('ac.factura_id, SUM(ac.monto_abonado) as cobrado')
-                ->get()
-                ->keyBy('factura_id');
+            $cobros = $this->cobrosLibroPorFactura($facturaIds, $fi, $ff);
 
             foreach ($mesPorFactura as $facturaId => $mesKey) {
                 $facturasPorMes[$mesKey]['total'] += (float) ($cobros->get($facturaId)->cobrado ?? 0);
@@ -3832,18 +3868,9 @@ class ReportesComisionesGenerales extends Component
             $baseComisionable = round($baseComisionable - $baseOriginal + $baseNeta, 2);
         }
 
-        // Total cobrado: directo desde abonos_creditos, igual que Libro de Cobros
-        // (mismo filtro: fecha_pago en rango, banco no excluido, estado_abono=1)
+        // Total cobrado: mismo monto movimiento mostrado en el Libro de Cobros.
         if (!empty($uniqueFacturaIds)) {
-            $cobradoRows = DB::table('abonos_creditos as ac')
-                ->whereIn('ac.factura_id', $uniqueFacturaIds)
-                ->where('ac.estado_abono', 1)
-                ->whereNotIn('ac.banco_id', [12, 13])
-                ->whereBetween(DB::raw('DATE(ac.fecha_pago)'), [$fi, $ff])
-                ->groupBy('ac.factura_id')
-                ->selectRaw('ac.factura_id, SUM(ac.monto_abonado) as cobrado')
-                ->get()
-                ->keyBy('factura_id');
+            $cobradoRows = $this->cobrosLibroPorFactura($uniqueFacturaIds, $fi, $ff);
 
             foreach ($todasFacturaIds as $facturaId => $mesKey) {
                 $cobrado = (float) ($cobradoRows->get($facturaId)->cobrado ?? 0);
@@ -3953,16 +3980,7 @@ class ReportesComisionesGenerales extends Component
                 ->get()
                 ->keyBy('factura_id');
 
-            // Cobrado en el rango para estas facturas (= mismo criterio que Libro de Cobros)
-            $cobradoPolRows = DB::table('abonos_creditos as ac')
-                ->whereIn('ac.factura_id', $facturasPoliticaIds)
-                ->where('ac.estado_abono', 1)
-                ->whereNotIn('ac.banco_id', [12, 13])
-                ->whereBetween(DB::raw('DATE(ac.fecha_pago)'), [$fi, $ff])
-                ->groupBy('ac.factura_id')
-                ->selectRaw('ac.factura_id, SUM(ac.monto_abonado) as cobrado')
-                ->get()
-                ->keyBy('factura_id');
+            $cobradoPolRows = $this->cobrosLibroPorFactura($facturasPoliticaIds, $fi, $ff);
 
             foreach ($facturasPoliticaIds as $fid) {
                 $cierreFila = $cierresPol->get($fid);

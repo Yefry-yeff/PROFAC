@@ -325,9 +325,11 @@ en el Excel del Libro de Cobros.
 
 Los campos nuevos se limitan al Excel:
 
-1. **Retención sin aplicar**: monto de la retención registrada.
-2. **RETENCIÓN**: marca `X` si el seguimiento está pendiente.
-3. **Fecha aplicación retención**: fecha exacta de resolución cuando fue
+1. **EXPO**: muestra `SI` cuando la factura pertenece a un flujo asociado a
+   `expo_cotizacion`; de lo contrario muestra `NO`.
+2. **Retención sin aplicar**: monto de la retención registrada.
+3. **RETENCIÓN**: marca `X` si el seguimiento está pendiente.
+4. **Fecha aplicación retención**: fecha exacta de resolución cuando fue
    aplicada.
 
 No se deben agregar estas nuevas columnas a la tabla web ni al PDF. Tampoco se
@@ -336,17 +338,115 @@ formatos monetarios, cuentas bancarias ni columnas fiscales existentes.
 
 Para evitar descuadres se validan explícitamente:
 
-- Excel general: 23 columnas base, de `A` a `W`.
-- Hoja Promerica: 26 columnas por sus tres columnas bancarias adicionales.
-- Hoja Promerica Paperland: 27 columnas por sus cuatro columnas adicionales.
+- Excel general: 24 columnas base, de `A` a `X`.
+- Hoja Promerica: 27 columnas por sus tres columnas bancarias adicionales.
+- Hoja Promerica Paperland: 28 columnas por sus cuatro columnas adicionales.
 - Posiciones consecutivas:
-  - `I`: Monto movimiento.
-  - `J`: Retención sin aplicar.
-  - `K`: RETENCIÓN.
-  - `L`: Fecha aplicación retención.
-  - `M`: Estado.
-  - `N`: Banco.
-  - `O`: Cuenta.
-  - `P`: Observaciones.
+  - `I`: EXPO.
+  - `J`: Monto movimiento.
+  - `K`: Retención sin aplicar.
+  - `L`: RETENCIÓN.
+  - `M`: Fecha aplicación retención.
+  - `N`: Estado.
+  - `O`: Banco.
+  - `P`: Cuenta.
+  - `Q`: Observaciones.
 - Los totales y la columna `OTRO` deben desplazarse de forma coordinada.
 - Las cuentas bancarias deben conservarse como texto para no perder dígitos.
+
+## Alineación del total cobrado en nóminas
+
+Se corrigió el campo **Total cobrado** de las nóminas de proyección para que
+incluya los movimientos de Promerica y Promerica Paperland.
+
+La nómina excluía los bancos 12 y 13 al sumar `abonos_creditos`, aunque las
+facturas sí se incluían en la cantidad de facturas y generaban sus comisiones.
+También sumaba `monto_abonado` en lugar del **Monto movimiento** presentado en
+el Libro de Cobros.
+
+Las nóminas normal, especial y con facturas de política anterior ahora utilizan
+un cálculo común que:
+
+1. Incluye todos los bancos.
+2. Conserva el monto abonado para Promerica Paperland y los demás bancos.
+3. Para la cuenta directa de Promerica, aplica el mismo movimiento neto del
+   Libro de Cobros.
+4. Reconstruye los movimientos históricos de Promerica cuando no existen los
+   campos de comisión.
+5. Respeta los pagos procedentes de pagos no identificados.
+
+Caso verificado para Belinda Lopez, período 01/11/2026 al 30/11/2026:
+
+```text
+Total anterior:                 L   911,337.15
+Movimientos Promerica omitidos: L    95,398.91
+Total corregido:                L 1,006,736.06
+```
+
+Validaciones:
+
+- Sintaxis PHP correcta en los dos archivos de aplicación modificados.
+- Cuatro pruebas monetarias focalizadas aprobadas.
+- Diez aserciones verificadas.
+- Consulta de solo lectura con datos reales: L 1,006,736.06.
+- No se actualizaron facturas, pagos, cierres ni comisiones en la base de datos.
+
+## Regla de comisión para facturas Expo
+
+Se implementó una regla común para la proyección y la generación definitiva de
+comisiones de facturas Expo.
+
+La regla:
+
+1. Identifica las líneas Expo mediante sus relaciones con `expo_cotizacion` y
+   `expo_escala`; no depende de `tipo_venta`.
+2. Obtiene el precio unitario neto realmente facturado:
+   `subtotal_facturado / cantidad_facturada`.
+3. Busca las escalas de precio activas de la categoría de cliente
+   Codistribuidor para el mismo producto y columna de precio.
+4. Selecciona la escala activa con el mayor precio que no supere el precio neto
+   Expo.
+5. Si el precio está debajo de todas las escalas activas, utiliza la escala
+   mínima disponible.
+6. Calcula la comisión sobre la base neta realmente facturada.
+
+Ejemplo funcional cubierto:
+
+```text
+Precio neto Expo: L 100.00
+Escala A:         L  90.00
+Escala B:         L 101.00
+Resultado: escala A
+```
+
+La proyección y `GeneradorFacturasComision` comparten ahora la detección de
+categorías Expo para evitar diferencias entre lo proyectado y lo generado al
+cerrar la factura.
+
+Caso verificado de solo lectura, factura `000-001-01-00044833`:
+
+| Producto | Precio neto Expo | Escala resultante |
+|---:|---:|---|
+| 2304 | L 297.6383 | G |
+| 2477 | L 29.4083 | I |
+| 4024 | L 51.8400 | G |
+
+Comisión bruta simulada con la nueva regla:
+
+```text
+Asesor comercial:  L 75.1905
+Teleasesor:         L 32.2245
+Gestor de entrega:  L 15.4585
+Total:              L 122.8735
+```
+
+La factura ya posee L 238.55 en comisiones históricas activas. La nueva regla
+no recalcula ni reemplaza automáticamente comisiones existentes; cualquier
+regularización histórica debe ejecutarse de forma controlada y autorizada.
+
+Validaciones:
+
+- Sintaxis PHP correcta.
+- Diecisiete pruebas del módulo de reglas aprobadas.
+- Cincuenta y siete aserciones verificadas.
+- No se modificaron comisiones históricas ni datos transaccionales.

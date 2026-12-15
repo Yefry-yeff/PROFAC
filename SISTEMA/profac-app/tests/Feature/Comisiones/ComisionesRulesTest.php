@@ -252,6 +252,122 @@ class ComisionesRulesTest extends TestCase
         ]);
     }
 
+    public function test_generador_uses_net_expo_price_and_codistributor_floor_scale(): void
+    {
+        DB::table('users')->insert(['id' => 20, 'rol_id' => 2, 'name' => 'Vendedor Expo']);
+        DB::table('cliente')->insert([
+            'id' => 20,
+            'nombre' => 'Cliente Expo',
+            'cliente_categoria_escala_id' => 36,
+        ]);
+        DB::table('tipo_factura')->insert([
+            'id' => 20,
+            'codigo' => 'normal',
+            'nombre' => 'Normal',
+        ]);
+        DB::table('factura')->insert([
+            'id' => 20,
+            'users_id' => 20,
+            'vendedor' => 20,
+            'cliente_id' => 20,
+            'tipo_factura_id' => 20,
+            'tipo_pago_id' => 2,
+            'fecha_emision' => '2026-09-01',
+            'fecha_vencimiento' => '2026-10-01',
+            'sub_total' => 100,
+            'cai' => 'EXPO-001',
+            'total' => 115,
+        ]);
+        DB::table('categoria_precios')->insert([
+            ['id' => 2, 'cliente_categoria_escala_id' => 36, 'nombre' => 'A', 'estado_id' => 1],
+            ['id' => 3, 'cliente_categoria_escala_id' => 36, 'nombre' => 'B', 'estado_id' => 1],
+            ['id' => 41, 'cliente_categoria_escala_id' => 39, 'nombre' => 'EXPO', 'estado_id' => 1],
+        ]);
+        DB::table('precios_producto_carga')->insert([
+            [
+                'id' => 900,
+                'categoria_precios_id' => 41,
+                'producto_id' => 1,
+                'precio_base_venta' => 110,
+                'precio_a' => 110,
+                'estado_id' => 1,
+            ],
+            [
+                'id' => 901,
+                'categoria_precios_id' => 2,
+                'producto_id' => 1,
+                'precio_base_venta' => 90,
+                'precio_a' => 90,
+                'estado_id' => 1,
+            ],
+            [
+                'id' => 902,
+                'categoria_precios_id' => 3,
+                'producto_id' => 1,
+                'precio_base_venta' => 101,
+                'precio_a' => 101,
+                'estado_id' => 1,
+            ],
+        ]);
+        DB::table('venta_has_producto')->insert([
+            'factura_id' => 20,
+            'cantidad' => 1,
+            'cantidad_s' => 1,
+            'sub_total_s' => 100,
+            'precio_unidad' => 110,
+            'idPrecioSeleccionado' => 'p1',
+            'precioSeleccionado' => 110,
+            'precios_producto_carga_id' => 900,
+            'producto_id' => 1,
+            'seccion_id' => 1,
+            'unidad_medida_venta_id' => 1,
+        ]);
+        DB::table('comision_escala')->insert([
+            [
+                'rol_id' => 2,
+                'cliente_categoria_escala_id' => 36,
+                'categoria_precios_id' => 2,
+                'porcentaje_comision' => 1,
+                'estado_id' => 1,
+            ],
+            [
+                'rol_id' => 2,
+                'cliente_categoria_escala_id' => 36,
+                'categoria_precios_id' => 3,
+                'porcentaje_comision' => 2,
+                'estado_id' => 1,
+            ],
+        ]);
+        DB::table('prefactura')->insert(['id' => 1, 'cotizacion_id' => 100]);
+        DB::table('prefactura_auditoria')->insert([
+            'id' => 1,
+            'prefactura_id' => 1,
+            'factura_id' => 20,
+        ]);
+        DB::table('expo_cotizacion')->insert([
+            'id' => 1,
+            'expo_id' => 1,
+            'cotizacion_id' => 100,
+        ]);
+        DB::table('expo_escala')->insert([
+            'id' => 1,
+            'expo_id' => 1,
+            'escala_id' => 41,
+        ]);
+
+        $resultado = app(GeneradorFacturasComision::class)->generar(20, 9020, '2026-10-02');
+
+        $this->assertCount(1, $resultado);
+        $this->assertSame(2, $resultado[0]['rol_id']);
+        $this->assertEquals(1.0, $resultado[0]['monto_rol']);
+        $this->assertDatabaseHas('producto_comision', [
+            'factura_id' => 20,
+            'producto_id' => 1,
+            'precio_venta' => 100,
+            'monto_comision' => 1,
+        ]);
+    }
+
     public function test_nota_credito_reduces_pending_commission_in_original_period(): void
     {
         $this->seedCreditNoteCommissionScenario();
@@ -1097,10 +1213,40 @@ class ComisionesRulesTest extends TestCase
             $table->decimal('precio_unidad', 12, 4);
             $table->string('idPrecioSeleccionado')->nullable();
             $table->decimal('precioSeleccionado', 12, 4)->nullable();
+            $table->decimal('sub_total_s', 12, 4)->nullable();
             $table->integer('precios_producto_carga_id');
             $table->integer('producto_id');
             $table->integer('seccion_id')->nullable();
             $table->integer('unidad_medida_venta_id')->nullable();
+            $table->integer('cotizacion_has_producto_id')->nullable();
+        });
+
+        Schema::create('prefactura', function (Blueprint $table) {
+            $table->integer('id')->primary();
+            $table->integer('cotizacion_id');
+        });
+
+        Schema::create('prefactura_auditoria', function (Blueprint $table) {
+            $table->integer('id')->primary();
+            $table->integer('prefactura_id');
+            $table->integer('factura_id');
+        });
+
+        Schema::create('expo_cotizacion', function (Blueprint $table) {
+            $table->integer('id')->primary();
+            $table->integer('expo_id');
+            $table->integer('cotizacion_id');
+        });
+
+        Schema::create('expo_escala', function (Blueprint $table) {
+            $table->integer('id')->primary();
+            $table->integer('expo_id');
+            $table->integer('escala_id');
+        });
+
+        Schema::create('cotizacion_has_producto', function (Blueprint $table) {
+            $table->integer('id')->primary();
+            $table->integer('cotizacion_id');
         });
 
         Schema::create('comision_rol_config', function (Blueprint $table) {
