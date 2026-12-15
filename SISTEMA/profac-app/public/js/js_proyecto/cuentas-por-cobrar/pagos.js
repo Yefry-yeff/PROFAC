@@ -118,17 +118,42 @@ $(window).on('scroll resize', function () { $('.ap-ctx-menu:visible').hide(); })
 
 
 
+var retencionCalculada = false;
 function modalRetencion(codigoPago, retencion, estadoRetencion, caiFactura, idFactura){
     $('#codAplicPago').val(codigoPago);
-    $('#montoRetencion').val(retencion);
+    $('#montoRetencion').val('');
     $('#facturaCai').val(caiFactura);
     $('#idFacturaRetencion').val(idFactura);
     $('#numero_retencion').val('');
     $('#doc_retencion').val('');
     $('#comentario_retencion').val('');
+    $('#selectTiporetencion').val('2');
+    retencionCalculada = false;
+    $('#fecha_comprobante_retencion').val('');
+    $('#retencionSaldo').text('Calculando retención y saldo...');
+    $('#btn_cambioRetencion').prop('disabled', true);
 
     $('#modalretencion').modal('show');
+    axios.get('/pagos/retencion/calcular', { params: { cuenta_id: codigoPago, factura_id: idFactura } })
+        .then(function(response) {
+            if ($('#codAplicPago').val() !== String(codigoPago)) return;
+            $('#montoRetencion').val(response.data.monto);
+            $('#retencionSaldo').text('Saldo pendiente: L ' + response.data.saldo);
+            retencionCalculada = true;
+            $('#btn_cambioRetencion').prop('disabled', false);
+        })
+        .catch(function(err) {
+            if ($('#codAplicPago').val() !== String(codigoPago)) return;
+            var data = err.response && err.response.data ? err.response.data : {};
+            var errores = data.errors ? Object.values(data.errors).flat() : [];
+            $('#retencionSaldo').text(errores[0] || data.message || 'No se pudo calcular la retención.');
+            $('#btn_cambioRetencion').prop('disabled', $('#selectTiporetencion').val() !== '1');
+        });
 }
+
+$(document).on('change', '#selectTiporetencion', function() {
+    $('#btn_cambioRetencion').prop('disabled', $(this).val() !== '1' && !retencionCalculada);
+});
 
 
 function modalNotaCredito(codigoPagoA, caiFactura, idFactura, tieneNC ){
@@ -787,6 +812,12 @@ function listarHistoricoRetenciones() {
                         data: 'fechaResolucion'
                     },
                     {
+                        data: 'fechaComprobanteRetencion', defaultContent: 'No registrada'
+                    },
+                    {
+                        data: 'fechaRegistroRetencion', defaultContent: 'No registrada'
+                    },
+                    {
                         data: 'observacion_marcado'
                     },
                     {
@@ -832,6 +863,11 @@ function listarHistoricoRetenciones() {
 $(document).on('submit', '#formEstadoRetencion', function(event) {
 
     event.preventDefault();
+
+    if ($('#selectTiporetencion').val() === '2' && !$('#fecha_comprobante_retencion').val()) {
+        Swal.fire({ icon: 'warning', title: 'Fecha requerida', text: 'Ingrese la fecha del comprobante de retención.' });
+        return;
+    }
 
     var fileInput = document.getElementById('doc_retencion');
     var file = fileInput && fileInput.files ? fileInput.files[0] : null;
@@ -879,9 +915,9 @@ function guardarRetencions(){
             var mensajeExito = "Ha realizado gestiona la retención.";
             if (traz.cierra_por_retencion) {
                 if (traz.fecha_comision_usada) {
-                    mensajeExito = "Retención gestionada y factura cerrada. La comisión se evaluó usando la fecha del último abono: " + traz.fecha_comision_usada + ".";
+                    mensajeExito = "Retención gestionada y factura cerrada. La fecha efectiva de comisión es " + traz.fecha_comision_usada + "; la fecha del evento es " + traz.fecha_evento_comision + ".";
                 } else {
-                    mensajeExito = "Retención gestionada y factura cerrada. No se encontró fecha de abono previa para trazabilidad de comisión.";
+                    mensajeExito = "Retención gestionada y factura cerrada.";
                 }
             }
 
@@ -915,6 +951,7 @@ function guardarRetencions(){
 
         $('#btn_cambioRetencion').css('display','block');
         $('#btn_cambioRetencion').show();
+        $('#modalretencion').modal('show');
 
         Swal.fire({
             icon: data.icon,
