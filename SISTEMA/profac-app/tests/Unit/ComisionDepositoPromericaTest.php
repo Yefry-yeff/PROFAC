@@ -43,10 +43,14 @@ class ComisionDepositoPromericaTest extends TestCase
                 'cuenta_banco' => '80000000578176',
                 'monto_recibido' => '1172.99',
                 'comision_cobrada' => '35.19',
+                'comision_banco' => '30.50',
                 'monto_cobrado' => '1172.99',
                 'monto_movimiento' => '1177.68',
+                'retencion_sin_aplicar' => '26420.43',
+                'retencion_pendiente' => 1,
                 'otro' => '4.69',
                 'gestor_entrega' => 'Gestor Uno',
+                'fecha_retencion_aplicada' => '2026-12-14',
             ],
             [
                 'banco' => 'PROMERICA PAPERLAND',
@@ -61,36 +65,52 @@ class ComisionDepositoPromericaTest extends TestCase
 
         $this->assertSame('Todos', $sheets[0]->title());
         $todosRows = $sheets[0]->array();
-        $this->assertCount(20, $todosRows[3]);
+        $this->assertCount(23, $todosRows[3]);
         $this->assertSame('GESTOR DE ENTREGAS', $todosRows[3][6]);
         $this->assertSame('Gestor Uno', $todosRows[4][6]);
-        $this->assertSame('OTRO', $todosRows[3][19]);
-        $this->assertEquals(4.69, $todosRows[4][19]);
-        $this->assertEquals(4.69, $todosRows[count($todosRows) - 1][19]);
+        $this->assertEquals(26420.43, $todosRows[4][9]);
+        $this->assertSame('RETENCIÓN', $todosRows[3][10]);
+        $this->assertSame('X', $todosRows[4][10]);
+        $this->assertSame('FECHA APLICACIÓN RETENCIÓN', $todosRows[3][11]);
+        $this->assertSame('2026-12-14', $todosRows[4][11]);
+        $this->assertSame('ESTADO', $todosRows[3][12]);
+        $this->assertSame('BANCO', $todosRows[3][13]);
+        $this->assertSame('CUENTA', $todosRows[3][14]);
+        $this->assertSame('OBSERVACIONES', $todosRows[3][15]);
+        $this->assertCount(23, $todosRows[count($todosRows) - 1]);
+        $this->assertSame('OTRO', $todosRows[3][22]);
+        $this->assertEquals(4.69, $todosRows[4][22]);
+        $this->assertEquals(4.69, $todosRows[count($todosRows) - 1][22]);
         $this->assertCount(3, $sheets);
         $this->assertSame('Promerica - 80000000578176', $sheets[1]->title());
         $this->assertSame('PROMERICA PAPERLAND - 100000012', $sheets[2]->title());
         $promericaRows = $sheets[1]->array();
-        $this->assertCount(23, $promericaRows[3]);
+        $this->assertCount(26, $promericaRows[3]);
         $this->assertSame('N° FACTURA', $promericaRows[3][7]);
         $this->assertSame('MOVIMIENTO', $promericaRows[3][8]);
         $this->assertSame('COMISIÓN COBRADA (3%)', $promericaRows[3][9]);
         $this->assertSame('COMISIÓN DEL BANCO (2.6%)', $promericaRows[3][10]);
         $this->assertSame('MONTO MOVIMIENTO', $promericaRows[3][11]);
+        $this->assertSame('RETENCIÓN SIN APLICAR', $promericaRows[3][12]);
+        $this->assertSame('RETENCIÓN', $promericaRows[3][13]);
+        $this->assertSame('FECHA APLICACIÓN RETENCIÓN', $promericaRows[3][14]);
+        $this->assertSame('ESTADO', $promericaRows[3][15]);
         $this->assertEquals(1172.99, $promericaRows[4][8]);
         $this->assertEquals(35.19, $promericaRows[4][9]);
         $this->assertEquals(30.5, $promericaRows[4][10]);
         $this->assertEquals(1177.68, $promericaRows[4][11]);
-        $this->assertEquals(4.69, $promericaRows[4][22]);
+        $this->assertSame('X', $promericaRows[4][13]);
+        $this->assertSame('2026-12-14', $promericaRows[4][14]);
+        $this->assertEquals(4.69, $promericaRows[4][25]);
         $this->assertEquals(1177.68, $sheets[0]->array()[4][8]);
-        $this->assertSame(20, count($sheets[2]->array()[3]));
+        $this->assertSame(27, count($sheets[2]->array()[3]));
 
         $worksheet = new \PhpOffice\PhpSpreadsheet\Worksheet\Worksheet();
-        $accountCell = $worksheet->getCell('O5');
+        $accountCell = $worksheet->getCell('R5');
         $sheets[1]->bindValue($accountCell, '80000000578176');
         $this->assertSame(\PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING, $accountCell->getDataType());
         $this->assertSame('80000000578176', $accountCell->getValue());
-        $todosAccountCell = $worksheet->getCell('L5');
+        $todosAccountCell = $worksheet->getCell('O5');
         $sheets[0]->bindValue($todosAccountCell, '80000000578176');
         $this->assertSame(\PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING, $todosAccountCell->getDataType());
         $this->assertSame('80000000578176', $todosAccountCell->getValue());
@@ -104,5 +124,22 @@ class ComisionDepositoPromericaTest extends TestCase
 
         $this->assertSame(3050, $bankFee);
         $this->assertSame(117768, $principal + $commission - $bankFee);
+    }
+
+    public function test_signed_customer_credit_can_be_increased_without_blocking_payment_closure(): void
+    {
+        $creditoActual = ComisionDepositoPromerica::centavosConSigno('-44706.60');
+        $abonoAplicado = ComisionDepositoPromerica::centavos('16050.00');
+
+        $this->assertSame(-4470660, $creditoActual);
+        $this->assertSame('-28656.60', ComisionDepositoPromerica::decimal($creditoActual + $abonoAplicado));
+        $this->assertSame(6500000, ComisionDepositoPromerica::centavosConSigno('65000.00'));
+    }
+
+    public function test_payment_amount_conversion_remains_strictly_unsigned(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        ComisionDepositoPromerica::centavos('-1.00');
     }
 }
