@@ -79,6 +79,7 @@ class PagosNoIdentificadosTest extends TestCase
             $t->decimal('saldo', 12, 2); $t->decimal('credito_abonos', 12, 2)->default(0);
             $t->decimal('total_factura_cargo', 12, 2)->default(800);
             $t->decimal('retencion_isv_factura', 12, 2)->default(0);
+            $t->integer('estado_retencion_isv')->default(0); $t->integer('retencion_aplicada')->default(0);
             $t->integer('estado')->default(1); $t->integer('estado_cerrado')->default(0);
             $t->integer('ultimo_usr_actualizo')->nullable(); $t->integer('usr_cerro')->nullable();
             $t->timestamp('fecha_cierre_factura')->nullable();
@@ -155,8 +156,9 @@ class PagosNoIdentificadosTest extends TestCase
         $this->assertEquals(300, $movimientos[0]['monto_recibido']);
         $this->assertEquals(9, $movimientos[0]['comision_cobrada']);
         $this->assertEquals(291, $movimientos[0]['monto_cobrado']);
-        $this->assertEquals(292.2, $movimientos[0]['monto_movimiento']);
-        $this->assertEquals(1.2, $movimientos[0]['otro']);
+        $this->assertEquals(8.03, $movimientos[0]['comision_banco']);
+        $this->assertEquals(300.97, $movimientos[0]['monto_movimiento']);
+        $this->assertEquals(9.97, $movimientos[0]['otro']);
         $filtradosPorBanco = $this->libroCobros(['banco' => '13'])['data'];
         $this->assertCount(1, $filtradosPorBanco);
         Livewire::test(\App\Livewire\Reportes\Librocobrosrep::class)
@@ -164,7 +166,7 @@ class PagosNoIdentificadosTest extends TestCase
             ->assertSee('PROMERICA PAPERLAND');
     }
 
-    public function test_historical_promerica_abonos_reconstruct_missing_gross_movement_and_three_percent(): void
+    public function test_promerica_direct_payments_calculate_fees_from_the_payment_amount(): void
     {
         $this->prepararLibroCobros();
         DB::table('abonos_creditos')->insert([
@@ -173,7 +175,9 @@ class PagosNoIdentificadosTest extends TestCase
             'banco_id' => 13,
             'estado_abono' => 1,
             'id_tipo_pago_cobro' => 2,
-            'monto_abonado' => '970.00',
+            'monto_abonado' => '316.93',
+            'monto_recibido' => '326.73',
+            'comision_cobrada' => '9.80',
             'usr_registro' => 1,
             'comentario' => 'Abono histórico Promerica',
             'fecha_pago' => '2026-01-15',
@@ -185,13 +189,45 @@ class PagosNoIdentificadosTest extends TestCase
         $movimientos = $this->libroCobros()['data'];
 
         $this->assertCount(1, $movimientos);
-        $this->assertEquals(970, $movimientos[0]['monto_recibido']);
-        $this->assertEquals(30, $movimientos[0]['comision_cobrada']);
-        $this->assertEquals(974.78, $movimientos[0]['monto_movimiento']);
-        $this->assertEquals(4.78, $movimientos[0]['otro']);
+        $this->assertEquals(316.93, $movimientos[0]['monto_recibido']);
+        $this->assertEquals(9.51, $movimientos[0]['comision_cobrada']);
+        $this->assertEquals(8.49, $movimientos[0]['comision_banco']);
+        $this->assertEquals(317.95, $movimientos[0]['monto_movimiento']);
+        $this->assertEquals(1.02, $movimientos[0]['otro']);
         $excel = new \App\Exports\LibroCobrosExport($movimientos, '2026-01-01', '2026-01-31');
-        $this->assertEquals(974.78, $excel->sheets()[0]->array()[4][7]);
-        $this->assertEquals(974.78, $excel->sheets()[1]->array()[4][10]);
+        $this->assertEquals(317.95, $excel->sheets()[0]->array()[4][8]);
+        $this->assertEquals(317.95, $excel->sheets()[1]->array()[4][11]);
+    }
+
+    public function test_paperland_deposit_is_reconciled_once_when_split_across_invoices_and_a_pending_balance(): void
+    {
+        $this->prepararLibroCobros();
+        $pago = $this->registrar('300.00', 1, '2026-01-01', 12);
+        $pendiente = $this->libroCobros()['data'][0];
+        $this->assertEquals(5.53, $pendiente['pago_porcentaje']);
+        $this->assertEquals(295.44, $pendiente['monto_movimiento']);
+
+        app(Pagos::class)->aplicar($this->solicitud([$pago], '100.00'));
+        app(Pagos::class)->aplicar($this->solicitud([$pago], '100.00', 2));
+        $reporte = $this->libroCobros();
+        $data = $reporte['data'];
+        $this->assertCount(3, $data);
+        $this->assertEquals(300, $reporte['kpi_total_cobrado']);
+        $this->assertEquals(5.53, array_sum(array_column($data, 'pago_porcentaje')));
+        $this->assertEquals(295.44, array_sum(array_column($data, 'monto_movimiento')));
+        $this->assertEquals(0, $this->libroCobros(['factura' => 'F-002'])['data'][0]['pago_porcentaje']);
+
+        $html = view('pdf.librocobrosrep', [
+            'data' => $data, 'tipo' => 3, 'fechaInicio' => '2026-01-01', 'fechaFinal' => '2026-01-31',
+            'grouped' => [['banco' => 'PROMERICA PAPERLAND', 'cuenta' => '10000001211337', 'rows' => $data]],
+        ])->render();
+        $dom = new \DOMDocument();
+        @$dom->loadHTML('<?xml encoding="UTF-8">' . $html);
+        $xpath = new \DOMXPath($dom);
+        $this->assertSame('PAGO PORCENTAJE', trim($xpath->evaluate('string((//thead/tr/th[text()="MONTO MOVIMIENTO"])[1]/preceding-sibling::th[1])')));
+        $this->assertSame('L 5.53', trim($xpath->evaluate('string((//tfoot/tr)[1]/td[5])')));
+        $this->assertSame('L 295.44', trim($xpath->evaluate('string((//tfoot/tr)[1]/td[6])')));
+        $this->assertSame('L 295.44', trim($xpath->evaluate('string((//tfoot/tr)[2]/td[2])')));
     }
 
     private function solicitud(array $ids, string $monto, int $factura = 1, int $cliente = 1): array
@@ -304,6 +340,51 @@ class PagosNoIdentificadosTest extends TestCase
         $this->assertCount(1, $this->libroCobros(['fecha_desde' => '2026-01-31'])['data']);
     }
 
+    public function test_book_shows_unapplied_withholding_only_on_the_last_included_payment(): void
+    {
+        $this->prepararLibroCobros();
+        $primero = $this->registrar('600.00', 1, '2026-01-05');
+        $segundo = $this->registrar('100.00', 1, '2026-01-10', 2);
+        $this->registrar('50.00', null, '2026-01-12');
+        app(Pagos::class)->aplicar($this->solicitud([$primero], '600.00'));
+        app(Pagos::class)->aplicar($this->solicitud([$segundo], '100.00'));
+
+        $ap = DB::table('aplicacion_pagos')->where('id', 1);
+        $ap->update(['retencion_isv_factura' => 80]);
+        $this->assertSame([null, null, null], array_column($this->libroCobros()['data'], 'retencion_sin_aplicar'));
+
+        $ap->update(['retencion_isv_factura' => 100]);
+        $data = $this->libroCobros()['data'];
+        $this->assertCount(3, $data);
+        $this->assertNull($data[0]['retencion_sin_aplicar']);
+        $this->assertEquals(100, $data[1]['retencion_sin_aplicar']);
+        $this->assertNull($data[2]['retencion_sin_aplicar']);
+        $this->assertEquals(100, $this->libroCobros(['banco' => '1'])['data'][0]['retencion_sin_aplicar']);
+
+        $excel = new \App\Exports\LibroCobrosExport($data, '2026-01-01', '2026-01-31');
+        $rows = $excel->sheets()[0]->array();
+        $this->assertSame(['MONTO MOVIMIENTO', 'RETENCIÓN SIN APLICAR'], array_slice($rows[3], 8, 2));
+        $this->assertEquals(100, $rows[5][9]);
+        $this->assertEquals(100, end($rows)[9]);
+
+        $html = view('pdf.librocobrosrep', [
+            'data' => $data, 'tipo' => 3, 'fechaInicio' => '2026-01-01', 'fechaFinal' => '2026-01-31',
+            'grouped' => [
+                ['banco' => 'Banco A', 'cuenta' => '123', 'rows' => [$data[0], $data[2]]],
+                ['banco' => 'Banco B', 'cuenta' => '456', 'rows' => [$data[1]]],
+            ],
+        ])->render();
+        $dom = new \DOMDocument();
+        @$dom->loadHTML('<?xml encoding="UTF-8">' . $html);
+        $xpath = new \DOMXPath($dom);
+        $this->assertSame('RETENCIÓN SIN APLICAR', trim($xpath->evaluate('string((//th[text()="MONTO MOVIMIENTO"])[1]/following-sibling::th[1])')));
+        $this->assertSame('L 100.00', trim($xpath->evaluate('string((//table)[2]/tbody/tr/td[9])')));
+        $this->assertSame('L 100.00', trim($xpath->evaluate('string((//tfoot/tr)[last()]/td[3])')));
+
+        $ap->update(['estado_retencion_isv' => 2, 'retencion_aplicada' => 1]);
+        $this->assertSame([null, null, null], array_column($this->libroCobros()['data'], 'retencion_sin_aplicar'));
+    }
+
     public function test_book_exports_keep_pending_deposits_out_of_invoice_and_tax_totals(): void
     {
         $this->prepararLibroCobros();
@@ -315,13 +396,14 @@ class PagosNoIdentificadosTest extends TestCase
         $this->assertCount(2, $sheets);
         foreach ($sheets as $sheet) {
             $rows = $sheet->array();
-            $pendiente = collect(array_slice($rows, 4, -1))->first(fn ($row) => $row[6] === '');
+            $pendiente = collect(array_slice($rows, 4, -1))->first(fn ($row) => $row[7] === '');
             $this->assertSame('2026-01-01', $pendiente[2]);
-            $this->assertEquals(700, $pendiente[7]);
-            $this->assertSame('123', $pendiente[10]);
-            $this->assertSame([null, null, null, null, null, null], array_slice($pendiente, 12));
-            $this->assertEquals(1000, end($rows)[7]);
-            $this->assertEquals(300, end($rows)[17]);
+            $this->assertEquals(700, $pendiente[8]);
+            $this->assertNull($pendiente[9]);
+            $this->assertSame('123', $pendiente[12]);
+            $this->assertSame([null, null, null, null, null, null], array_slice($pendiente, 14, 6));
+            $this->assertEquals(1000, end($rows)[8]);
+            $this->assertEquals(700, end($rows)[20]);
         }
         $html = view('pdf.librocobrosrep', [
             'data' => $data, 'tipo' => 3, 'fechaInicio' => '2026-01-01', 'fechaFinal' => '2026-01-31',
@@ -342,7 +424,7 @@ class PagosNoIdentificadosTest extends TestCase
         foreach ($rows as $row) {
             $cells = $row->getElementsByTagName('td');
             if (trim($cells->item(6)->textContent) === '') {
-                foreach ([0, 1, 8, 10, 11, 12, 13, 14] as $index) {
+                foreach ([0, 1, 8, 9, 11, 12, 13, 14, 15] as $index) {
                     $this->assertSame('', trim($cells->item($index)->textContent));
                 }
             }
@@ -369,8 +451,8 @@ class PagosNoIdentificadosTest extends TestCase
         $this->assertStringContainsString('OTRO', $html);
         $this->assertStringContainsString('L 300.00', $html);
         $this->assertStringContainsString('L 9.00', $html);
-        $this->assertStringContainsString('L 7.80', $html);
-        $this->assertStringContainsString('L 292.20', $html);
+        $this->assertStringContainsString('L 8.03', $html);
+        $this->assertStringContainsString('L 300.97', $html);
         $this->assertStringContainsString('L 291.00', $html);
     }
 

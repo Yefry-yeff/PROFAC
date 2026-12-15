@@ -1,4 +1,4 @@
-/* ────────────────────────────────────────────────────────────────────
+﻿/* ────────────────────────────────────────────────────────────────────
  *  LIBRO DE COBROS - Sistema de Filtros
  *  Patron igual a libroventarep.js
  * ──────────────────────────────────────────────────────────────────── */
@@ -91,7 +91,8 @@ function cargarTablaLC() {
             { data: 'teleasesor' },
             { data: 'gestor_entrega' },
             { data: 'factura', render: function(d) { return '<strong>' + escHtmlLC(d) + '</strong>'; } },
-            { data: 'monto_cobrado', className: 'text-right', render: function(d) { return fmtLpsLC(d); } },
+            { data: 'monto_movimiento', className: 'text-right', render: function(d) { return fmtLpsLC(d); } },
+            { data: 'retencion_sin_aplicar', className: 'text-right', render: function(d, type) { return type === 'display' ? (d == null ? '' : fmtLpsLC(d)) : d; } },
             { data: 'estado_factura', render: function(d) {
                 if (!d) return '';
                 var completa = d === 'PAGADA';

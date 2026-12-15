@@ -1,5 +1,36 @@
 //*****comandos utiles****
 
+### Recuperar API Paperland despues de importar la estructura
+
+Una importacion del modelo sin sus datos de inicializacion puede dejar fuera
+el submenu **Configuracion > API Paperland** y los registros obligatorios
+`id = 1` de `integration_settings` e `integration_runtime`.
+
+En una base con las tablas de integracion vacias y sin estas migraciones
+registradas, aplicar unicamente:
+
+```powershell
+php artisan migrate --path=database\migrations\2026_11_24_210000_create_paperland_integration_settings.php
+php artisan migrate --path=database\migrations\2026_11_24_220000_create_paperland_connection_runtime.php
+```
+
+Estas migraciones respetan las tablas existentes, registran el acceso original
+para el rol Administrador (1) al crear el submenu y conservan los registros
+ya inicializados. Los registros nuevos quedan con la integracion deshabilitada
+y el worker sin solicitar; no modifican inventario ni ventas.
+
+Si ya existen mensajes o traslados de integracion, recuperar desde un respaldo
+la identidad original antes de reactivar: no generar otro UUID para procesar
+el historial. Si las migraciones ya figuran aplicadas, no borrar su historial
+para forzar una nueva ejecucion. Una importacion de estructura no recupera
+claves ni perfiles: configurar y verificar de nuevo la conexion con Paperland.
+Recargar la pagina e iniciar sesion de nuevo si el acceso anterior vencio.
+
+Si **Probar** devuelve HTTP 401, revisar la direccion y la clave compartida.
+Una clave guardada en cada sistema no garantiza que sean iguales: generar
+una sola vez y guardar exactamente la misma en ambos perfiles. Verificar
+y activar las conexiones no inicia los workers ni modifica inventario.
+
 ### Detalles del dashboard para Reporteria
 
 El rol Reporteria (20) puede abrir y exportar los detalles comerciales del
@@ -148,6 +179,26 @@ Pruebas: `php artisan test tests\Feature\DevolverSeccionAnuladaTest.php`.
 Usan SQLite en memoria; los casos de listados requieren una base MySQL
 vacia y aislada en `ANULACION_TEST_MYSQL_DATABASE`, con nombre
 `profac_anulacion_<hex>_testing`. Con esa variable se recrean sus tablas.
+
+### Vencimiento de facturas desde prefacturas Expo
+
+La facturacion directa y el formulario corporativo conservan literalmente
+las fechas de la prefactura Expo, incluso si su vencimiento es anterior
+a la emision. No se vuelve a sumar el plazo aprobado o el del cliente.
+El tipo de pago se toma de la oferta vinculada: una seccion de credito
+vencida no se convierte en contado por tener cero dias restantes.
+Las ofertas antiguas sin tipo explicito mantienen la inferencia por fechas.
+
+Antes de confirmar la factura se comprueban las condiciones efectivamente
+guardadas; una diferencia revierte el guardado con un error. La auditoria
+de facturacion directa incluye las fechas y los dias usados. Esto no
+modifica automaticamente las facturas emitidas anteriormente.
+
+Pruebas: `php artisan test tests\Feature\ExpoFechasFacturaTest.php`.
+Requieren una base MySQL vacia y aislada en `EXPO_FECHAS_TEST_MYSQL_DATABASE`,
+con nombre `profac_expo_fechas_<hex>_testing`. Se recrean sus tablas y se
+prueba el guardado real de facturas sin mover inventario ni credito.
+Sin esa variable se omiten para no tocar la base de la aplicacion.
 
 ### Correo de codigos de autorizacion
 

@@ -9,7 +9,7 @@
                 terminado = true;
                 parent.postMessage({
                     tipo: 'analisis-modulo',
-                    error: error ? 'El m®Ædulo abri®Æ, pero alguna consulta fall®Æ. Revisa los avisos del reporte o reintenta.' : '',
+                    error: error ? 'El m√≥dulo abri√≥, pero alguna consulta fall√≥. Revisa los avisos del reporte o reintenta.' : '',
                 }, location.origin);
             }, 400);
         };
