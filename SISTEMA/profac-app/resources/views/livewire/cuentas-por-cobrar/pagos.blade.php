@@ -750,13 +750,7 @@
                                 </select>
                             </div>
                         </div>
-                        <div class="col-md-6">
-                            <div class="ap-form-group">
-                                <label for="fecha_comprobante_retencion">Fecha del comprobante de retención</label>
-                                <input type="date" class="form-control" id="fecha_comprobante_retencion" name="fecha_comprobante_retencion">
-                            </div>
-                        </div>
-                        <div class="col-md-6">
+                        <div class="col-12">
                             <div class="ap-form-group">
                                 <label>Fecha de registro en el sistema</label>
                                 <input type="date" readonly class="form-control" value="{{ now()->toDateString() }}">
@@ -1438,8 +1432,6 @@
                                 <th>Estado</th>
                                 <th>Marcado</th>
                                 <th>Resuelto</th>
-                                <th>Fecha comprobante</th>
-                                <th>Fecha registro</th>
                                 <th>Obs. marcado</th>
                                 <th>Obs. resolución</th>
                                 <th>N. retención</th>
@@ -1456,8 +1448,6 @@
                                 <th>Estado</th>
                                 <th>Marcado</th>
                                 <th>Resuelto</th>
-                                <th>Fecha comprobante</th>
-                                <th>Fecha registro</th>
                                 <th>Obs. marcado</th>
                                 <th>Obs. resolución</th>
                                 <th>N. retención</th>

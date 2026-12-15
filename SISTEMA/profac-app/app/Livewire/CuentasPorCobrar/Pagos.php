@@ -690,7 +690,6 @@ class Pagos extends Component
                             'montoRetencion'      => 'required_if:selectTiporetencion,2',
                             'numero_retencion'    => 'nullable|string|max:100',
                             'doc_retencion'       => 'nullable|file|mimes:jpg,jpeg,png,pdf|max:5120',
-                            'fecha_comprobante_retencion' => 'required_if:selectTiporetencion,2|nullable|date_format:Y-m-d',
                         ]);
 
                         $fechaPosteoRetencion = now();
@@ -733,8 +732,6 @@ class Pagos extends Component
                             'comentario_retencion' => (string) $request->comentario_retencion,
                             'ultimo_usr_actualizo' => Auth::id(),
                             'retencion_aplicada' => 1,
-                            'fecha_comprobante_retencion' => $retencionAplica ? $request->fecha_comprobante_retencion : null,
-                            'fecha_registro_retencion' => $fechaPosteoRetencion,
                             'updated_at' => $fechaPosteoRetencion,
                         ];
                         if ($retencionAplica) {
@@ -2413,8 +2410,6 @@ class Pagos extends Component
                     CASE WHEN frs.estado = 'pendiente' AND aa.abono_anulado_id IS NOT NULL THEN 'anulada' ELSE frs.estado END as estado,
                     DATE_FORMAT(frs.fecha_marcado, '%Y-%m-%d %H:%i:%s') as fechaMarcado,
                     DATE_FORMAT(frs.fecha_resolucion, '%Y-%m-%d %H:%i:%s') as fechaResolucion,
-                    DATE_FORMAT(ap_ret.fecha_comprobante_retencion, '%Y-%m-%d') as fechaComprobanteRetencion,
-                    DATE_FORMAT(ap_ret.fecha_registro_retencion, '%Y-%m-%d %H:%i:%s') as fechaRegistroRetencion,
                     frs.observacion_marcado,
                     CASE WHEN frs.estado = 'pendiente' AND aa.abono_anulado_id IS NOT NULL THEN CONCAT('Se anula Abono #', aa.abono_anulado_id) ELSE frs.observacion_resolucion END as observacion_resolucion,
                     frs.numero_retencion as numeroRetencion, frs.archivo_retencion as archivoRetencion, um.name as usuarioMarcado, ur.name as usuarioResolvio")

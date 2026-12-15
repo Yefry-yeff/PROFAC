@@ -59,7 +59,6 @@ class RetencionFacturaTest extends TestCase
             $t->dateTime('fecha_comision_efectiva')->nullable(); $t->string('origen_fecha_comision')->nullable();
             $t->timestamps();
         });
-        (require database_path('migrations\2026_12_15_000001_add_fechas_retencion_to_aplicacion_pagos.php'))->up();
         (require database_path('migrations\2026_06_18_210000_create_factura_retencion_seguimiento_table.php'))->up();
         Schema::create('comision_periodo', function (Blueprint $t) {
             $t->id(); $t->date('periodo')->unique(); $t->integer('estado'); $t->timestamps();
@@ -76,11 +75,10 @@ class RetencionFacturaTest extends TestCase
         return Request::create('/pagos/retencion/guardar', 'POST', [
             'codAplicPago' => 1, 'idFacturaRetencion' => 1, 'comentario_retencion' => 'Comprobante',
             'selectTiporetencion' => 2, 'montoRetencion' => $monto,
-            'fecha_comprobante_retencion' => '2026-11-20',
         ]);
     }
 
-    public function test_descuenta_solo_impuesto_de_notas_aplicadas_y_guarda_ambas_fechas_sin_cerrar_saldo(): void
+    public function test_descuenta_solo_impuesto_de_notas_aplicadas_sin_cerrar_saldo(): void
     {
         DB::table('nota_credito')->insert([
             ['id' => 1, 'factura_id' => 1, 'estado_nota_id' => 1, 'estado_rebajado' => 1, 'isv' => 20],
@@ -94,8 +92,7 @@ class RetencionFacturaTest extends TestCase
         $this->assertEquals(120, $cuenta->saldo);
         $this->assertEquals(130, $cuenta->retencion_isv_factura);
         $this->assertEquals(0, $cuenta->estado_cerrado);
-        $this->assertSame('2026-11-20', $cuenta->fecha_comprobante_retencion);
-        $this->assertSame('2026-12-15 10:30:00', $cuenta->fecha_registro_retencion);
+        $this->assertSame('2026-12-15 10:30:00', $cuenta->updated_at);
         $this->assertNull($cuenta->fecha_evento_comision);
     }
 
@@ -164,29 +161,24 @@ class RetencionFacturaTest extends TestCase
         $this->assertEquals(2, $cuenta->estado_cerrado);
         $this->assertSame('2026-12-15 10:30:00', $cuenta->fecha_evento_comision);
         $this->assertStringStartsWith('2027-01-01', $cuenta->fecha_comision_efectiva);
-        $this->assertSame('2026-11-20', $cuenta->fecha_comprobante_retencion);
     }
 
-    public function test_rechaza_monto_desactualizado_o_fecha_ausente(): void
+    public function test_rechaza_monto_desactualizado(): void
     {
         $response = app(Pagos::class)->gestionRetencion($this->solicitud('130.00'));
         $this->assertSame(422, $response->getStatusCode());
-        $request = $this->solicitud('150.00');
-        $request->request->remove('fecha_comprobante_retencion');
-        $this->assertSame(422, app(Pagos::class)->gestionRetencion($request)->getStatusCode());
         $this->assertDatabaseHas('aplicacion_pagos', ['id' => 1, 'saldo' => 250, 'retencion_aplicada' => 0]);
     }
 
-    public function test_no_aplica_no_exige_calculo_ni_fecha_de_comprobante(): void
+    public function test_no_aplica_no_exige_calculo(): void
     {
         $request = $this->solicitud();
         $request->request->set('selectTiporetencion', 1);
         $request->request->remove('montoRetencion');
-        $request->request->remove('fecha_comprobante_retencion');
         $response = app(Pagos::class)->gestionRetencion($request);
         $this->assertSame(200, $response->getStatusCode(), $response->getContent());
         $this->assertDatabaseHas('aplicacion_pagos', [
-            'id' => 1, 'saldo' => 250, 'estado_retencion_isv' => 1, 'fecha_comprobante_retencion' => null,
+            'id' => 1, 'saldo' => 250, 'estado_retencion_isv' => 1,
         ]);
     }
 
@@ -203,7 +195,6 @@ class RetencionFacturaTest extends TestCase
         }
         $this->assertDatabaseHas('aplicacion_pagos', [
             'id' => 1, 'saldo' => 150, 'retencion_aplicada' => 0, 'estado_cerrado' => 0,
-            'fecha_registro_retencion' => null,
         ]);
         $this->assertDatabaseCount('factura_retencion_seguimiento', 0);
         $this->assertDatabaseCount('comision_periodo', 0);

@@ -225,7 +225,7 @@ class ReporteVentasCobros extends Component
                 THEN COALESCE(NULLIF(TRIM(apc.comentario_retencion),''),'No aplica') ELSE 'No aplica'
             END                                                        AS numero_retencion,
             CASE WHEN COALESCE(apc.estado_retencion_isv,0) = 2
-                THEN COALESCE(apc.fecha_comprobante_retencion, DATE(apc.updated_at)) ELSE NULL
+                THEN DATE(apc.updated_at) ELSE NULL
             END                                                        AS fecha_retencion,
             CASE WHEN COALESCE(apc.estado_retencion_isv,0) = 2
                 THEN COALESCE((SELECT name FROM users WHERE id = apc.usr_cerro),'')  ELSE ''
@@ -453,7 +453,7 @@ class ReporteVentasCobros extends Component
                 THEN COALESCE(NULLIF(TRIM(apc.comentario_retencion),''),'No aplica') ELSE 'No aplica'
             END                                                         AS numero_retencion,
             CASE WHEN COALESCE(apc.estado_retencion_isv,0) = 2
-                THEN COALESCE(apc.fecha_comprobante_retencion, DATE(apc.updated_at)) ELSE NULL
+                THEN DATE(apc.updated_at) ELSE NULL
             END                                                         AS fecha_retencion,
             CASE WHEN COALESCE(apc.estado_retencion_isv,0) = 2
                 THEN COALESCE((SELECT name FROM users WHERE id = apc.usr_cerro),'')
@@ -1050,7 +1050,7 @@ class ReporteVentasCobros extends Component
                     UNION ALL
 
                     /* Retención ISV */
-                    SELECT 'RETENCION', COALESCE(apc_ret.fecha_registro_retencion, apc_ret.updated_at),
+                    SELECT 'RETENCION', apc_ret.updated_at,
                            COALESCE(NULLIF(TRIM(apc_ret.comentario_retencion),''), 'Retención ISV'),
                            apc_ret.retencion_isv_factura, NULL, NULL,
                            COALESCE(NULLIF(TRIM(apc_ret.comentario_retencion),''), ''),
@@ -1979,7 +1979,7 @@ class ReporteVentasCobros extends Component
                 WHERE frs.factura_id = f.id AND frs.estado = 'pendiente'
             ) AS retencion_marcada_pendiente,
             CASE WHEN COALESCE(apc.estado_retencion_isv,0) = 2 THEN COALESCE(NULLIF(TRIM(apc.comentario_retencion),''),'No aplica') ELSE 'No aplica' END AS numero_retencion,
-            CASE WHEN COALESCE(apc.estado_retencion_isv,0) = 2 THEN COALESCE(apc.fecha_comprobante_retencion, DATE(apc.updated_at)) ELSE NULL END AS fecha_retencion,
+            CASE WHEN COALESCE(apc.estado_retencion_isv,0) = 2 THEN DATE(apc.updated_at) ELSE NULL END AS fecha_retencion,
             CASE WHEN COALESCE(apc.estado_retencion_isv,0) = 2 THEN COALESCE(usrret.name,'') ELSE '' END AS usuario_retencion,
             {$saldoExpr} AS saldo_pendiente,
             f.fecha_emision AS fecha_venta,

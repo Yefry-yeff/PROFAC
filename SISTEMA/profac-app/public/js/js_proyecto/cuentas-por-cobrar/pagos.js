@@ -129,7 +129,6 @@ function modalRetencion(codigoPago, retencion, estadoRetencion, caiFactura, idFa
     $('#comentario_retencion').val('');
     $('#selectTiporetencion').val('2');
     retencionCalculada = false;
-    $('#fecha_comprobante_retencion').val('');
     $('#retencionSaldo').text('Calculando retención y saldo...');
     $('#btn_cambioRetencion').prop('disabled', true);
 
@@ -812,12 +811,6 @@ function listarHistoricoRetenciones() {
                         data: 'fechaResolucion'
                     },
                     {
-                        data: 'fechaComprobanteRetencion', defaultContent: 'No registrada'
-                    },
-                    {
-                        data: 'fechaRegistroRetencion', defaultContent: 'No registrada'
-                    },
-                    {
                         data: 'observacion_marcado'
                     },
                     {
@@ -863,11 +856,6 @@ function listarHistoricoRetenciones() {
 $(document).on('submit', '#formEstadoRetencion', function(event) {
 
     event.preventDefault();
-
-    if ($('#selectTiporetencion').val() === '2' && !$('#fecha_comprobante_retencion').val()) {
-        Swal.fire({ icon: 'warning', title: 'Fecha requerida', text: 'Ingrese la fecha del comprobante de retención.' });
-        return;
-    }
 
     var fileInput = document.getElementById('doc_retencion');
     var file = fileInput && fileInput.files ? fileInput.files[0] : null;
