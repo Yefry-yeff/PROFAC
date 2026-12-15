@@ -638,6 +638,24 @@ class Librocobrosrep extends Component
                 COALESCE(tele.name, '') AS teleasesor,
                 COALESCE(gestor.name, '') AS gestor_entrega,
                 COALESCE(NULLIF(TRIM(c.cai), ''), c.numero_secuencia_cai) AS factura,
+                CASE
+                    WHEN EXISTS (
+                        SELECT 1
+                        FROM prefactura_auditoria pa_expo
+                        INNER JOIN prefactura pf_expo ON pf_expo.id = pa_expo.prefactura_id
+                        INNER JOIN expo_cotizacion ec_expo ON ec_expo.cotizacion_id = pf_expo.cotizacion_id
+                        WHERE pa_expo.factura_id = c.factura_id
+                    ) OR EXISTS (
+                        SELECT 1
+                        FROM venta_has_producto vhp_expo
+                        INNER JOIN cotizacion_has_producto chp_expo
+                            ON chp_expo.id = vhp_expo.cotizacion_has_producto_id
+                        INNER JOIN expo_cotizacion ec_linea
+                            ON ec_linea.cotizacion_id = chp_expo.cotizacion_id
+                        WHERE vhp_expo.factura_id = c.factura_id
+                    ) THEN 'SI'
+                    ELSE 'NO'
+                END AS es_expo,
                 c.monto_cobrado,
                 CASE
                     WHEN ROW_NUMBER() OVER (
@@ -765,6 +783,7 @@ class Librocobrosrep extends Component
                 NULL AS fecha_venta, NULL AS fecha_vencimiento,
                 p.fecha_pago, COALESCE(cliente.nombre, '') AS cliente,
                 '' AS asesor_comercial, '' AS teleasesor, '' AS gestor_entrega, '' AS factura,
+                'NO' AS es_expo,
                 p.saldo_disponible AS monto_cobrado,
                 NULL AS retencion_sin_aplicar,
                 0 AS retencion_pendiente,

@@ -126,6 +126,18 @@ class CategoriaComisionPorPrecio
             ->first();
 
         if (!$categoria) {
+            $categoria = $candidatos
+                ->sort(function (array $a, array $b) use ($columna) {
+                    $porPrecio = $a[$columna] <=> $b[$columna];
+
+                    return $porPrecio !== 0
+                        ? $porPrecio
+                        : $a['categoria_precios_id'] <=> $b['categoria_precios_id'];
+                })
+                ->first();
+        }
+
+        if (!$categoria) {
             return $sinAjuste;
         }
 

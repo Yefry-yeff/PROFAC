@@ -419,3 +419,51 @@ correctamente.
 - No se modificaron registros de retenciones, pagos o cierres en la base de
   datos.
 - La integración permanece sin commit local.
+
+## Columna EXPO en el Libro de Cobros
+
+Se agregó **EXPO** exclusivamente al Excel del Libro de Cobros. Muestra `SI`
+cuando la factura está relacionada con `expo_cotizacion` por la prefactura
+auditada o por sus líneas de cotización; de lo contrario muestra `NO`.
+
+La tabla web y el PDF no incorporan la columna. La estructura final queda
+alineada así:
+
+- Excel general: 24 columnas, de `A` a `X`.
+- Hoja Promerica: 27 columnas.
+- Hoja Promerica Paperland: 28 columnas.
+- `I`: EXPO.
+- `J`: Monto movimiento.
+- `K`: Retención sin aplicar.
+- `L`: RETENCIÓN.
+- `M`: Fecha aplicación retención.
+- `N`: Estado.
+- `O`: Banco.
+- `P`: Cuenta.
+- `Q`: Observaciones.
+
+## Total cobrado en nóminas
+
+Las nóminas normal, especial y con facturas de política anterior utilizan un
+cálculo común del monto cobrado:
+
+1. Incluye todos los bancos.
+2. Conserva `monto_abonado` para Promerica Paperland y los demás bancos.
+3. Para Promerica directo utiliza el mismo movimiento neto del Libro de Cobros.
+4. Reconstruye movimientos históricos cuando no existen campos de comisión.
+5. Contabiliza una sola vez los depósitos provenientes de pagos no identificados.
+
+## Regla de comisión para facturas Expo
+
+La proyección y `GeneradorFacturasComision` comparten la detección de categorías
+Expo mediante `expo_cotizacion` y `expo_escala`.
+
+Para cada línea Expo:
+
+1. Se calcula el precio neto unitario como
+   `subtotal_facturado / cantidad_facturada`.
+2. Se selecciona la escala activa con el mayor precio que no supere ese precio.
+3. Si ninguna escala cumple, se utiliza la escala mínima disponible.
+4. La comisión se calcula sobre la base neta realmente facturada.
+
+Las comisiones históricas existentes no se recalculan automáticamente.
