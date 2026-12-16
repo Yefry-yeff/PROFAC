@@ -450,3 +450,282 @@ Validaciones:
 - Diecisiete pruebas del módulo de reglas aprobadas.
 - Cincuenta y siete aserciones verificadas.
 - No se modificaron comisiones históricas ni datos transaccionales.
+
+---
+
+# Trabajo del 16 de diciembre de 2026
+
+## Corrección del monto de retención en el Libro de Cobros
+
+Se detectó que la columna **Retención sin aplicar** del Excel mostraba un monto
+en prácticamente todas las facturas gravadas, aunque no existiera una retención
+real.
+
+La causa era que la consulta tomaba directamente
+`aplicacion_pagos.retencion_isv_factura` cuando el valor era mayor que cero.
+Ese campo se sincroniza con el ISV total de las facturas que no son tipo 3, por
+lo que su existencia no demuestra que se haya marcado o aplicado una retención.
+
+### Comportamiento definitivo de las tres columnas
+
+El encabezado **Retención sin aplicar** se renombró a **Monto retención** para
+representar correctamente su contenido histórico.
+
+1. **Monto retención**
+   - Muestra el monto únicamente cuando existe un seguimiento real en
+     `factura_retencion_seguimiento`.
+   - Se consideran los estados `pendiente` y `aplicada`.
+   - Conserva el monto tanto mientras está pendiente como después de aplicarse.
+   - Queda vacío en facturas que solamente tienen ISV y nunca tuvieron una
+     retención gestionada.
+   - No muestra montos de seguimientos descartados o anulados.
+2. **Retención**
+   - Muestra `X` exclusivamente cuando el seguimiento está `pendiente`.
+   - Queda vacía cuando la retención fue aplicada, descartada o anulada.
+3. **Fecha aplicación retención**
+   - Muestra `factura_retencion_seguimiento.fecha_resolucion` cuando el estado
+     es `aplicada`.
+   - Queda vacía para retenciones pendientes y registros sin trazabilidad.
+
+Ejemplos:
+
+| Situación | Monto retención | Retención | Fecha aplicación retención |
+|---|---:|:---:|---|
+| Sin retención real | Vacío | Vacío | Vacío |
+| Retención pendiente | Monto registrado | `X` | Vacío |
+| Retención aplicada | Monto registrado | Vacío | Fecha de resolución |
+| Retención descartada o anulada | Vacío | Vacío | Vacío |
+
+La corrección se limitó al origen del monto y al encabezado del Excel. No se
+modificaron las fórmulas del monto movimiento, Promerica, Promerica Paperland,
+comisiones bancarias, impuestos, subtotales, totales fiscales, cuentas,
+observaciones ni la columna `OTRO`.
+
+El total de **Monto retención** continúa sumando las celdas visibles de su
+columna, pero ya no incorpora el ISV de facturas sin seguimiento de retención.
+La estructura permanece alineada:
+
+- Excel general: 24 columnas.
+- Hoja Promerica: 27 columnas.
+- Hoja Promerica Paperland: 28 columnas.
+
+### Archivos modificados
+
+- `app/Livewire/Reportes/Librocobrosrep.php`
+  - El monto requiere un seguimiento con estado `pendiente` o `aplicada`.
+- `app/Exports/LibroCobrosExport.php`
+  - Encabezado renombrado a **Monto retención**.
+- `tests/Unit/ComisionDepositoPromericaTest.php`
+  - Verificación del nuevo encabezado, valor con retención y celda vacía sin
+    retención.
+
+### Validaciones
+
+- Sintaxis PHP correcta en la consulta y el exportador.
+- Dos pruebas focalizadas aprobadas.
+- Cincuenta y cuatro aserciones verificadas.
+- Se conservaron las estructuras de 24, 27 y 28 columnas.
+- Consulta real del período 01/11/2026 al 30/11/2026:
+  - 416 movimientos revisados.
+  - 27 movimientos con monto de retención real aplicada.
+  - 0 movimientos con monto sin seguimiento pendiente o aplicado.
+- Factura `000-001-01-00043777`:
+  - Monto retención: L 26,420.43.
+  - Retención pendiente: no.
+  - Fecha de aplicación: 14/12/2026.
+- No se actualizaron facturas, pagos, cierres, retenciones ni comisiones en la
+  base de datos.
+
+## Columnas de notas de crédito en el Libro de Cobros
+
+Se agregaron tres columnas exclusivamente al Excel del Libro de Cobros,
+inmediatamente después de **Fecha aplicación retención**:
+
+1. **Nota de crédito**
+   - Muestra `SI` cuando la factura recibió al menos una aplicación activa de
+     nota de crédito.
+   - Muestra `NO` cuando no existe una aplicación activa.
+2. **Monto nota de crédito**
+   - Suma únicamente los montos realmente aplicados a la factura mostrada.
+   - No muestra el total original completo de una nota cuando esa nota fue
+     repartida entre varias facturas.
+   - Excluye aplicaciones anuladas o revertidas.
+3. **Fecha aplicación nota de crédito**
+   - Muestra la fecha exacta de cada aplicación activa.
+   - Cuando una factura recibió aplicaciones en fechas diferentes, conserva
+     todas las fechas distintas, ordenadas y separadas por coma.
+
+La consulta contempla dos orígenes:
+
+- Esquema actual: movimientos activos con
+  `nota_credito_movimientos.tipo = 'aplicacion'`.
+- Esquema legado: notas activas con `estado_rebajado = 1` que no poseen
+  movimientos de aplicación en el esquema actual.
+
+Los datos se agregan por factura en una consulta independiente de los
+movimientos bancarios. No cambian el monto movimiento, el saldo, el estado, los
+impuestos, las comisiones de Promerica, la retención, las cuentas ni la columna
+`OTRO`.
+
+El total de **Monto nota de crédito** se deduplica por factura dentro de cada
+hoja. Si una factura tiene varios abonos, su nota de crédito se muestra en sus
+filas, pero se suma una sola vez en el total de la hoja.
+
+La tabla web y el PDF no incorporan estas tres columnas.
+
+### Cómo está construido
+
+La implementación se divide en dos capas: preparación de datos y presentación
+en el Excel.
+
+#### 1. Preparación de aplicaciones activas
+
+En `Librocobrosrep.php` se agregó el CTE
+`notas_credito_aplicaciones`. Su responsabilidad es producir una colección
+normalizada con:
+
+```text
+factura_id
+monto_aplicado
+fecha_aplicacion
+```
+
+El CTE combina dos fuentes mediante `UNION ALL`:
+
+1. Aplicaciones del esquema actual:
+   - Lee `nota_credito_movimientos`.
+   - Acepta únicamente `tipo = 'aplicacion'`.
+   - Exige que la nota relacionada conserve `estado_nota_id = 1`.
+   - Utiliza `nota_credito_movimientos.factura_id` como la factura que recibió
+     el crédito.
+   - Utiliza `nota_credito_movimientos.monto` como monto aplicado.
+   - Utiliza `nota_credito_movimientos.fecha_movimiento` como fecha exacta.
+   - Una aplicación revertida deja de tener tipo `aplicacion`, por lo que no se
+     incluye.
+2. Aplicaciones del esquema legado:
+   - Lee notas activas con `estado_rebajado = 1`.
+   - Utiliza el total de la nota porque el esquema anterior no registraba
+     aplicaciones parciales.
+   - Utiliza `fecha_rebajado` y, si no existe, la fecha de la nota.
+   - Excluye cualquier nota que ya tenga movimientos actuales de aplicación
+     para evitar contabilizarla dos veces.
+
+#### 2. Resumen por factura
+
+El CTE `notas_credito_resumen` agrupa la colección anterior por `factura_id`.
+
+Para cada factura calcula:
+
+- `monto_nota_credito_aplicado`: suma de los montos realmente aplicados.
+- `fechas_nota_credito_aplicada`: fechas distintas, ordenadas ascendentemente
+  y concatenadas con coma.
+
+Este resumen se enlaza con la consulta principal por `factura_id`. Los tres
+campos entregados al exportador son:
+
+```text
+tiene_nota_credito
+monto_nota_credito_aplicado
+fechas_nota_credito_aplicada
+```
+
+`tiene_nota_credito` devuelve `SI` únicamente cuando existe una fila en el
+resumen. Si no existe, devuelve `NO`.
+
+Los depósitos de pagos no identificados no representan una factura y reciben:
+
+```text
+NOTA DE CRÉDITO = NO
+MONTO NOTA DE CRÉDITO = vacío
+FECHA APLICACIÓN NOTA DE CRÉDITO = vacío
+```
+
+#### 3. Construcción del Excel
+
+`LibroCobrosExport.php` inserta las tres columnas después de
+**Fecha aplicación retención** y antes de **Estado**.
+
+El desplazamiento se realiza sobre la estructura base, por lo que las columnas
+adicionales de Promerica y Promerica Paperland continúan insertándose en su
+posición anterior, antes de **Monto movimiento**.
+
+La función interna que traduce posiciones de columnas se ajustó para trabajar
+con índices numéricos de PhpSpreadsheet. Esto permite desplazar correctamente
+columnas de dos letras como `AA`, `AD` y `AE`, sin depender de comparaciones de
+texto entre letras.
+
+También se desplazaron de forma coordinada:
+
+- Última columna de cada hoja.
+- Rangos combinados del encabezado.
+- Autofiltros.
+- Bordes.
+- Anchos.
+- Columnas monetarias.
+- Columna de estado.
+- Columna de cuenta bancaria.
+- Inicio del bloque fiscal.
+- Posiciones de totales.
+
+Las cuentas bancarias continúan escribiéndose explícitamente como texto para
+evitar pérdida de dígitos.
+
+#### 4. Total sin duplicar
+
+El Libro de Cobros tiene granularidad de movimientos. Una factura puede aparecer
+varias veces si recibió más de un abono, mientras que el resumen de nota de
+crédito tiene granularidad de factura.
+
+Por esa razón, el monto se muestra en cada fila de la factura para mantener el
+contexto, pero el total de la hoja usa una llave por `_factura_id` y suma el
+monto una sola vez.
+
+La deduplicación se realiza independientemente en cada hoja:
+
+- En **Todos**, una factura se suma una vez aunque tenga varios movimientos.
+- En una hoja bancaria, se suma una vez aunque tenga varios abonos en esa misma
+  cuenta.
+
+Este mecanismo afecta exclusivamente el nuevo total de notas de crédito. Los
+totales existentes conservan sus cálculos anteriores.
+
+### Estructura final del Excel
+
+- Excel general: 27 columnas, de `A` a `AA`.
+- Hoja Promerica: 30 columnas.
+- Hoja Promerica Paperland: 31 columnas.
+- Nuevas posiciones base:
+  - `N`: Nota de crédito.
+  - `O`: Monto nota de crédito.
+  - `P`: Fecha aplicación nota de crédito.
+  - `Q`: Estado.
+  - `R`: Banco.
+  - `S`: Cuenta.
+  - `T`: Observaciones.
+  - `U`: primera columna fiscal.
+  - `AA`: Otro.
+
+### Archivos modificados
+
+- `app/Livewire/Reportes/Librocobrosrep.php`
+  - Agregado por factura de aplicaciones actuales y legadas.
+- `app/Exports/LibroCobrosExport.php`
+  - Nuevas columnas, posiciones, formatos y total deduplicado.
+- `tests/Unit/ComisionDepositoPromericaTest.php`
+  - Cobertura de encabezados, `SI/NO`, monto, fechas, deduplicación, hojas
+    bancarias y cuentas conservadas como texto.
+
+### Validaciones
+
+- Sintaxis PHP correcta.
+- Dos pruebas focalizadas aprobadas.
+- Setenta aserciones verificadas.
+- Consulta real del período 01/11/2026 al 30/11/2026:
+  - 416 movimientos revisados.
+  - 7 facturas con nota de crédito aplicada.
+  - Monto aplicado sin duplicar: L 83,611.50.
+  - 0 inconsistencias entre indicador y monto.
+- Se verificó una factura con aplicaciones en dos fechas distintas:
+  `000-001-01-00044698`, con fechas 24/09/2026 y 10/11/2026.
+- No se actualizaron notas de crédito, facturas, aplicaciones de pagos ni otros
+  datos transaccionales.

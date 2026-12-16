@@ -608,7 +608,8 @@ class Librocobrosrep extends Component
                     ap.factura_id,
                     MAX(
                         CASE
-                            WHEN COALESCE(ap.retencion_isv_factura, 0) > 0
+                            WHEN frs.estado IN ('pendiente', 'aplicada')
+                                AND COALESCE(ap.retencion_isv_factura, 0) > 0
                                 THEN ROUND(ap.retencion_isv_factura, 2)
                             ELSE NULL
                         END
@@ -632,6 +633,48 @@ class Librocobrosrep extends Component
                    AND frs.aplicacion_pagos_id = ap.id
                 WHERE ap.estado = 1
                 GROUP BY ap.factura_id
+            ), notas_credito_aplicaciones AS (
+                SELECT
+                    m.factura_id,
+                    ROUND(m.monto, 2) AS monto_aplicado,
+                    DATE(m.fecha_movimiento) AS fecha_aplicacion
+                FROM nota_credito_movimientos m
+                INNER JOIN nota_credito_creditos cc
+                    ON cc.id = m.credito_id
+                INNER JOIN nota_credito nc
+                    ON nc.id = cc.nota_credito_id
+                WHERE m.tipo = 'aplicacion'
+                  AND nc.estado_nota_id = 1
+                  AND m.factura_id IS NOT NULL
+
+                UNION ALL
+
+                SELECT
+                    nc.factura_id,
+                    ROUND(nc.total, 2) AS monto_aplicado,
+                    DATE(COALESCE(nc.fecha_rebajado, nc.fecha)) AS fecha_aplicacion
+                FROM nota_credito nc
+                WHERE nc.estado_nota_id = 1
+                  AND nc.estado_rebajado = 1
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM nota_credito_creditos cc_legacy
+                      INNER JOIN nota_credito_movimientos m_legacy
+                          ON m_legacy.credito_id = cc_legacy.id
+                         AND m_legacy.tipo = 'aplicacion'
+                      WHERE cc_legacy.nota_credito_id = nc.id
+                  )
+            ), notas_credito_resumen AS (
+                SELECT
+                    factura_id,
+                    ROUND(SUM(monto_aplicado), 2) AS monto_nota_credito_aplicado,
+                    GROUP_CONCAT(
+                        DISTINCT DATE_FORMAT(fecha_aplicacion, '%Y-%m-%d')
+                        ORDER BY fecha_aplicacion
+                        SEPARATOR ', '
+                    ) AS fechas_nota_credito_aplicada
+                FROM notas_credito_aplicaciones
+                GROUP BY factura_id
             ), calculados AS (
                 SELECT
                     mov.*,
@@ -747,6 +790,9 @@ class Librocobrosrep extends Component
                 r.retencion_sin_aplicar,
                 r.retencion_pendiente,
                 r.fecha_retencion_aplicada,
+                CASE WHEN ncr.factura_id IS NULL THEN 'NO' ELSE 'SI' END AS tiene_nota_credito,
+                ncr.monto_nota_credito_aplicado,
+                ncr.fechas_nota_credito_aplicada,
                 CASE
                     WHEN c.banco = 'PROMERICA' AND c.cuenta_banco = '80000000578176'
                         AND pni.id IS NULL
@@ -822,6 +868,7 @@ class Librocobrosrep extends Component
             LEFT JOIN pni_aplicaciones pnia ON pnia.abono_id = ac_reporte.id
             LEFT JOIN pagos_no_identificados pni ON pni.id = pnia.pago_id
             LEFT JOIN retenciones r ON r.factura_id = c.factura_id
+            LEFT JOIN notas_credito_resumen ncr ON ncr.factura_id = c.factura_id
             LEFT JOIN users u ON u.id = c.vendedor
             LEFT JOIN users tele ON tele.id = c.users_id
             LEFT JOIN users gestor ON gestor.id = c.gestor_entrega
@@ -881,6 +928,9 @@ class Librocobrosrep extends Component
                 NULL AS retencion_sin_aplicar,
                 0 AS retencion_pendiente,
                 NULL AS fecha_retencion_aplicada,
+                'NO' AS tiene_nota_credito,
+                NULL AS monto_nota_credito_aplicado,
+                NULL AS fechas_nota_credito_aplicada,
                 p.saldo_disponible AS otro, 1 AS impacta_kpi,
                 NULL AS saldo_pendiente, '' AS estado_factura,
                 b.nombre AS banco, p.cuenta_bancaria AS cuenta_banco,
