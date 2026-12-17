@@ -467,3 +467,77 @@ Para cada línea Expo:
 4. La comisión se calcula sobre la base neta realmente facturada.
 
 Las comisiones históricas existentes no se recalculan automáticamente.
+
+---
+
+# Trabajo del 16 de diciembre de 2026
+
+## Monto definitivo de retención en el Libro de Cobros
+
+El encabezado **Retención sin aplicar** se renombró a **Monto retención** y el
+monto se limita a facturas que poseen un seguimiento real con estado
+`pendiente` o `aplicada`.
+
+- Una factura que solo posee ISV, sin seguimiento, deja las tres columnas
+  vacías.
+- Una retención pendiente muestra el monto y `X`, sin fecha de aplicación.
+- Una retención aplicada conserva el monto y muestra
+  `factura_retencion_seguimiento.fecha_resolucion`.
+- Los seguimientos descartados o anulados no muestran monto, marca ni fecha.
+
+La corrección se limita al Excel. La tabla web y el PDF conservan su estructura.
+
+## Notas de crédito en el Libro de Cobros
+
+Se agregaron al Excel, después de **Fecha aplicación retención**, las columnas:
+
+1. **Nota de crédito**: `SI` cuando la factura tiene una aplicación activa y
+   `NO` en caso contrario.
+2. **Monto nota de crédito**: suma los montos aplicados a la factura.
+3. **Fecha aplicación nota de crédito**: fechas distintas, ordenadas y
+   separadas por coma.
+
+La consulta combina:
+
+- Movimientos actuales con `nota_credito_movimientos.tipo = 'aplicacion'` y
+  nota activa.
+- Notas legadas activas con `estado_rebajado = 1`, siempre que no tengan
+  movimientos actuales de aplicación.
+
+El resumen se calcula por factura. El monto se muestra en cada movimiento de la
+factura, pero el total del Excel se suma una sola vez por factura dentro de cada
+hoja. Los pagos no identificados sin factura muestran `NO` y valores vacíos.
+
+La estructura final queda alineada así:
+
+- Excel general: 27 columnas, de `A` a `AA`.
+- Hoja Promerica: 30 columnas.
+- Hoja Promerica Paperland: 31 columnas.
+- `N`: Nota de crédito.
+- `O`: Monto nota de crédito.
+- `P`: Fecha aplicación nota de crédito.
+- `Q`: Estado.
+- `R`: Banco.
+- `S`: Cuenta.
+- `T`: Observaciones.
+- `U`: primera columna fiscal.
+- `AA`: Otro.
+
+La traducción de posiciones utiliza índices numéricos de PhpSpreadsheet para
+desplazar correctamente columnas de dos letras. Las cuentas bancarias continúan
+escribiéndose como texto.
+
+## Validación de la integración final
+
+- Sintaxis PHP correcta en la consulta y el exportador.
+- Ocho pruebas unitarias aprobadas con 73 aserciones.
+- Dos pruebas focalizadas del reporte aprobadas con 35 aserciones.
+- Cobertura de retención sin seguimiento, pendiente y aplicada.
+- Cobertura de notas de crédito actuales y legadas.
+- Cobertura del total deduplicado cuando una factura posee varios abonos.
+- Cobertura de estructuras de 27, 30 y 31 columnas.
+- `git diff --check` sin errores.
+
+La ejecución ampliada conserva fallos preexistentes en aserciones del PDF y de
+un componente Livewire que no forman parte de estas columnas exclusivas del
+Excel.

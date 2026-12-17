@@ -202,8 +202,8 @@ class PagosNoIdentificadosTest extends TestCase
         $this->assertEquals(317.95, $movimientos[0]['monto_movimiento']);
         $this->assertEquals(1.02, $movimientos[0]['otro']);
         $excel = new \App\Exports\LibroCobrosExport($movimientos, '2026-01-01', '2026-01-31');
-        $this->assertEquals(317.95, $excel->sheets()[0]->array()[4][8]);
-        $this->assertEquals(317.95, $excel->sheets()[1]->array()[4][11]);
+        $this->assertEquals(317.95, $excel->sheets()[0]->array()[4][9]);
+        $this->assertEquals(317.95, $excel->sheets()[1]->array()[4][12]);
     }
 
     public function test_paperland_deposit_is_reconciled_once_when_split_across_invoices_and_a_pending_balance(): void
@@ -273,6 +273,21 @@ class PagosNoIdentificadosTest extends TestCase
         });
         Schema::create('tipo_pago_cobro', function (Blueprint $t) {
             $t->id(); $t->string('descripcion');
+        });
+        Schema::create('prefactura_auditoria', function (Blueprint $t) {
+            $t->integer('factura_id'); $t->integer('prefactura_id');
+        });
+        Schema::create('prefactura', function (Blueprint $t) {
+            $t->integer('id')->primary(); $t->integer('cotizacion_id');
+        });
+        Schema::create('expo_cotizacion', function (Blueprint $t) {
+            $t->integer('cotizacion_id');
+        });
+        Schema::create('venta_has_producto', function (Blueprint $t) {
+            $t->integer('factura_id'); $t->integer('cotizacion_has_producto_id');
+        });
+        Schema::create('cotizacion_has_producto', function (Blueprint $t) {
+            $t->integer('id')->primary(); $t->integer('cotizacion_id');
         });
         if (DB::getDriverName() === 'sqlite') {
             $pdo = DB::connection()->getPdo();
@@ -358,7 +373,7 @@ class PagosNoIdentificadosTest extends TestCase
 
         $ap = DB::table('aplicacion_pagos')->where('id', 1);
         $ap->update(['retencion_isv_factura' => 80]);
-        $this->assertEquals([null, 80, null], array_column($this->libroCobros()['data'], 'retencion_sin_aplicar'));
+        $this->assertSame([null, null, null], array_column($this->libroCobros()['data'], 'retencion_sin_aplicar'));
 
         $ap->update(['retencion_isv_factura' => 100]);
         DB::table('factura_retencion_seguimiento')->insert([
@@ -378,12 +393,12 @@ class PagosNoIdentificadosTest extends TestCase
         $excel = new \App\Exports\LibroCobrosExport($data, '2026-01-01', '2026-01-31');
         $rows = $excel->sheets()[0]->array();
         $this->assertSame(
-            ['MONTO MOVIMIENTO', 'RETENCIÓN SIN APLICAR', 'RETENCIÓN', 'FECHA APLICACIÓN RETENCIÓN'],
-            array_slice($rows[3], 8, 4)
+            ['MONTO MOVIMIENTO', 'MONTO RETENCIÓN', 'RETENCIÓN', 'FECHA APLICACIÓN RETENCIÓN'],
+            array_slice($rows[3], 9, 4)
         );
-        $this->assertEquals(100, $rows[5][9]);
-        $this->assertSame('X', $rows[5][10]);
-        $this->assertEquals(100, end($rows)[9]);
+        $this->assertEquals(100, $rows[5][10]);
+        $this->assertSame('X', $rows[5][11]);
+        $this->assertEquals(100, end($rows)[10]);
 
         $html = view('pdf.librocobrosrep', [
             'data' => $data, 'tipo' => 3, 'fechaInicio' => '2026-01-01', 'fechaFinal' => '2026-01-31',
@@ -409,6 +424,79 @@ class PagosNoIdentificadosTest extends TestCase
         $this->assertSame([null, '2026-02-14', null], array_column($aplicada, 'fecha_retencion_aplicada'));
     }
 
+    public function test_book_exports_credit_note_applications_without_duplicating_totals(): void
+    {
+        $this->prepararLibroCobros();
+        $primero = $this->registrar('300.00', 1, '2026-01-05');
+        $segundo = $this->registrar('200.00', 1, '2026-01-10');
+        $legado = $this->registrar('100.00', 1, '2026-01-15');
+        app(Pagos::class)->aplicar($this->solicitud([$primero], '300.00'));
+        app(Pagos::class)->aplicar($this->solicitud([$segundo], '200.00'));
+        app(Pagos::class)->aplicar($this->solicitud([$legado], '100.00', 2));
+
+        DB::table('nota_credito')->insert([
+            'id' => 1,
+            'factura_id' => 3,
+            'estado_nota_id' => 1,
+            'estado_rebajado' => 0,
+            'fecha' => '2026-01-01',
+            'total' => 125.50,
+            'cai' => 'NC-001',
+        ]);
+        DB::table('nota_credito_creditos')->insert(['id' => 1, 'nota_credito_id' => 1]);
+        DB::table('nota_credito_movimientos')->insert([
+            [
+                'credito_id' => 1,
+                'tipo' => 'aplicacion',
+                'factura_id' => 1,
+                'fecha_movimiento' => '2026-01-08',
+                'monto' => 50.25,
+            ],
+            [
+                'credito_id' => 1,
+                'tipo' => 'aplicacion',
+                'factura_id' => 1,
+                'fecha_movimiento' => '2026-01-12',
+                'monto' => 75.25,
+            ],
+        ]);
+        DB::table('nota_credito')->insert([
+            'id' => 2,
+            'factura_id' => 2,
+            'estado_nota_id' => 1,
+            'estado_rebajado' => 1,
+            'fecha_rebajado' => '2026-01-14',
+            'fecha' => '2026-01-03',
+            'total' => 40.00,
+            'cai' => 'NC-LEGADA',
+        ]);
+
+        $data = $this->libroCobros()['data'];
+        $factura = collect($data)->where('factura', 'F-001')->values();
+        $this->assertCount(2, $factura);
+        $this->assertSame(['SI', 'SI'], $factura->pluck('tiene_nota_credito')->all());
+        $this->assertSame([125.5, 125.5], $factura->pluck('monto_nota_credito_aplicado')->map(fn ($monto) => (float) $monto)->all());
+        $this->assertSame(
+            ['2026-01-08,2026-01-12', '2026-01-08,2026-01-12'],
+            $factura->pluck('fechas_nota_credito_aplicada')->all()
+        );
+        $facturaLegada = collect($data)->firstWhere('factura', 'F-002');
+        $this->assertSame('SI', $facturaLegada['tiene_nota_credito']);
+        $this->assertEquals(40.00, $facturaLegada['monto_nota_credito_aplicado']);
+        $this->assertSame('2026-01-14', $facturaLegada['fechas_nota_credito_aplicada']);
+
+        $rows = (new \App\Exports\LibroCobrosExport($data, '2026-01-01', '2026-01-31'))
+            ->sheets()[0]
+            ->array();
+        $this->assertSame(
+            ['NOTA DE CRÉDITO', 'MONTO NOTA DE CRÉDITO', 'FECHA APLICACIÓN NOTA DE CRÉDITO'],
+            array_slice($rows[3], 13, 3)
+        );
+        $this->assertSame('SI', $rows[4][13]);
+        $this->assertEquals(125.50, $rows[4][14]);
+        $this->assertEquals(165.50, end($rows)[14]);
+    }
+
     public function test_book_exports_keep_pending_deposits_out_of_invoice_and_tax_totals(): void
     {
         $this->prepararLibroCobros();
@@ -422,12 +510,12 @@ class PagosNoIdentificadosTest extends TestCase
             $rows = $sheet->array();
             $pendiente = collect(array_slice($rows, 4, -1))->first(fn ($row) => $row[7] === '');
             $this->assertSame('2026-01-01', $pendiente[2]);
-            $this->assertEquals(700, $pendiente[8]);
-            $this->assertNull($pendiente[9]);
-            $this->assertSame('123', $pendiente[14]);
-            $this->assertSame([null, null, null, null, null, null], array_slice($pendiente, 16, 6));
-            $this->assertEquals(1000, end($rows)[8]);
-            $this->assertEquals(700, end($rows)[22]);
+            $this->assertEquals(700, $pendiente[9]);
+            $this->assertNull($pendiente[10]);
+            $this->assertSame('123', $pendiente[18]);
+            $this->assertSame([null, null, null, null, null, null], array_slice($pendiente, 20, 6));
+            $this->assertEquals(1000, end($rows)[9]);
+            $this->assertEquals(700, end($rows)[26]);
         }
         $html = view('pdf.librocobrosrep', [
             'data' => $data, 'tipo' => 3, 'fechaInicio' => '2026-01-01', 'fechaFinal' => '2026-01-31',
