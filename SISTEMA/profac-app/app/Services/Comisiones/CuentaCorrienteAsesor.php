@@ -57,6 +57,28 @@ class CuentaCorrienteAsesor
         );
     }
 
+    public function registrarDescuentoAplicado(
+        int $asesorId,
+        string $periodo,
+        float $monto,
+        string $referenciaTipo,
+        string $referenciaId,
+        int $usuarioId,
+        string $motivo,
+        string $claveIdempotencia
+    ): ModelComisionAsesorDeudaMovimiento {
+        return $this->registrarPenalizacionMoraAplicada(
+            $asesorId,
+            $periodo,
+            $monto,
+            $referenciaTipo,
+            $referenciaId,
+            $usuarioId,
+            $motivo,
+            $claveIdempotencia
+        );
+    }
+
     public function registrarPagoAdministrativo(
         int $asesorId,
         string $periodo,
