@@ -738,6 +738,7 @@
                             <div class="ap-form-group">
                                 <label><i class="fa fa-dollar mr-1"></i> Monto de Retención</label>
                                 <input type="text" readonly class="form-control" id="montoRetencion" name="montoRetencion">
+                                <small id="retencionSaldo" class="form-text text-muted"></small>
                             </div>
                         </div>
                         <div class="col-md-6">
@@ -747,6 +748,13 @@
                                     <option value="2">APLICA</option>
                                     <option value="1">NO APLICA</option>
                                 </select>
+                            </div>
+                        </div>
+                        <div class="col-12">
+                            <div class="ap-form-group">
+                                <label>Fecha de registro en el sistema</label>
+                                <input type="date" readonly class="form-control" value="{{ now()->toDateString() }}">
+                                <small class="form-text text-muted">Se usa para comisiones cuando la retención cierra la factura.</small>
                             </div>
                         </div>
                         <div class="col-12">

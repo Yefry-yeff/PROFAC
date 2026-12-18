@@ -33,14 +33,14 @@ class EstadoCuentaVendedor extends Component
                     - ap.total_factura_cargo
                 ), 2),
                 ap.total_factura_cargo = CASE WHEN f.tipo_venta_id = 3 THEN f.sub_total ELSE f.total END,
-                ap.retencion_isv_factura = CASE WHEN f.tipo_venta_id = 3 THEN 0 ELSE f.isv END,
+                ap.retencion_isv_factura = CASE WHEN ap.retencion_aplicada = 1 THEN ap.retencion_isv_factura WHEN f.tipo_venta_id = 3 THEN 0 ELSE f.isv END,
                 ap.ultimo_usr_actualizo = ?,
                 ap.updated_at = NOW()
             WHERE ap.cliente_id = ?
               AND ap.estado = 1
               AND (
                   ABS((CASE WHEN f.tipo_venta_id = 3 THEN f.sub_total ELSE f.total END) - ap.total_factura_cargo) >= 0.005
-                  OR ABS((CASE WHEN f.tipo_venta_id = 3 THEN 0 ELSE f.isv END) - ap.retencion_isv_factura) >= 0.005
+                  OR (ap.retencion_aplicada = 0 AND ABS((CASE WHEN f.tipo_venta_id = 3 THEN 0 ELSE f.isv END) - ap.retencion_isv_factura) >= 0.005)
               )
         ", [Auth::id() ?? 0, $clienteId]);
     }

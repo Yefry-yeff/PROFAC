@@ -434,6 +434,13 @@ class Librocobrosrep extends Component
         ?string $banco    = null,
         ?string $factura  = null
     ): array {
+        $fechasNotaCredito = DB::getDriverName() === 'sqlite'
+            ? "GROUP_CONCAT(DISTINCT DATE_FORMAT(fecha_aplicacion, '%Y-%m-%d'))"
+            : "GROUP_CONCAT(
+                        DISTINCT DATE_FORMAT(fecha_aplicacion, '%Y-%m-%d')
+                        ORDER BY fecha_aplicacion
+                        SEPARATOR ', '
+                    )";
         $sql = "
             WITH movimientos AS (
                 SELECT
@@ -573,6 +580,72 @@ class Librocobrosrep extends Component
                                 LEFT JOIN tipo_pago_cobro tpc ON tpc.id = m.tipo_pago_cobro_id
                                 WHERE m.tipo = 'reembolso'
                                     AND DATE(m.fecha_movimiento) <= ?
+            ), retenciones AS (
+                SELECT
+                    ap.factura_id,
+                    MAX(
+                        CASE
+                            WHEN frs.estado IN ('pendiente', 'aplicada')
+                                AND COALESCE(ap.retencion_isv_factura, 0) > 0
+                                THEN ROUND(ap.retencion_isv_factura, 2)
+                            ELSE NULL
+                        END
+                    ) AS retencion_sin_aplicar,
+                    MAX(
+                        CASE
+                            WHEN frs.estado = 'pendiente' THEN 1
+                            ELSE 0
+                        END
+                    ) AS retencion_pendiente,
+                    MAX(
+                        CASE
+                            WHEN frs.estado = 'aplicada'
+                                THEN DATE(frs.fecha_resolucion)
+                            ELSE NULL
+                        END
+                    ) AS fecha_retencion_aplicada
+                FROM aplicacion_pagos ap
+                LEFT JOIN factura_retencion_seguimiento frs
+                    ON frs.factura_id = ap.factura_id
+                   AND frs.aplicacion_pagos_id = ap.id
+                WHERE ap.estado = 1
+                GROUP BY ap.factura_id
+            ), notas_credito_aplicaciones AS (
+                SELECT
+                    m.factura_id,
+                    ROUND(m.monto, 2) AS monto_aplicado,
+                    DATE(m.fecha_movimiento) AS fecha_aplicacion
+                FROM nota_credito_movimientos m
+                INNER JOIN nota_credito_creditos cc ON cc.id = m.credito_id
+                INNER JOIN nota_credito nc
+                    ON nc.id = cc.nota_credito_id
+                   AND nc.estado_nota_id = 1
+                WHERE m.tipo = 'aplicacion'
+
+                UNION ALL
+
+                SELECT
+                    nc.factura_id,
+                    ROUND(nc.total, 2) AS monto_aplicado,
+                    DATE(COALESCE(nc.fecha_rebajado, nc.fecha)) AS fecha_aplicacion
+                FROM nota_credito nc
+                WHERE nc.estado_nota_id = 1
+                  AND nc.estado_rebajado = 1
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM nota_credito_creditos cc_legacy
+                      INNER JOIN nota_credito_movimientos m_legacy
+                          ON m_legacy.credito_id = cc_legacy.id
+                         AND m_legacy.tipo = 'aplicacion'
+                      WHERE cc_legacy.nota_credito_id = nc.id
+                  )
+            ), notas_credito_resumen AS (
+                SELECT
+                    factura_id,
+                    ROUND(SUM(monto_aplicado), 2) AS monto_nota_credito_aplicado,
+                    {$fechasNotaCredito} AS fechas_nota_credito_aplicada
+                FROM notas_credito_aplicaciones
+                GROUP BY factura_id
             ), calculados AS (
                 SELECT
                     mov.*,
@@ -609,20 +682,50 @@ class Librocobrosrep extends Component
                 COALESCE(tele.name, '') AS teleasesor,
                 COALESCE(gestor.name, '') AS gestor_entrega,
                 COALESCE(NULLIF(TRIM(c.cai), ''), c.numero_secuencia_cai) AS factura,
+                CASE
+                    WHEN EXISTS (
+                        SELECT 1
+                        FROM prefactura_auditoria pa_expo
+                        INNER JOIN prefactura pf_expo ON pf_expo.id = pa_expo.prefactura_id
+                        INNER JOIN expo_cotizacion ec_expo ON ec_expo.cotizacion_id = pf_expo.cotizacion_id
+                        WHERE pa_expo.factura_id = c.factura_id
+                    ) OR EXISTS (
+                        SELECT 1
+                        FROM venta_has_producto vhp_expo
+                        INNER JOIN cotizacion_has_producto chp_expo
+                            ON chp_expo.id = vhp_expo.cotizacion_has_producto_id
+                        INNER JOIN expo_cotizacion ec_linea
+                            ON ec_linea.cotizacion_id = chp_expo.cotizacion_id
+                        WHERE vhp_expo.factura_id = c.factura_id
+                    ) THEN 'SI'
+                    ELSE 'NO'
+                END AS es_expo,
                 c.monto_cobrado,
                 CASE
-                    WHEN c.tipo_venta_id <> 3
-                        AND COALESCE(ap.estado_cerrado, 0) <> 2
-                        AND COALESCE(ap.estado_retencion_isv, 0) <> 2
-                        AND COALESCE(ap.retencion_aplicada, 0) = 0
-                        AND ROUND(ap.retencion_isv_factura, 2) > 0
-                        AND ROUND(ap.saldo, 2) = ROUND(ap.retencion_isv_factura, 2)
-                        AND ROW_NUMBER() OVER (
-                            PARTITION BY c.factura_id
-                            ORDER BY c.fecha_orden DESC, c.movimiento_id DESC
-                        ) = 1
-                    THEN ROUND(ap.retencion_isv_factura, 2)
+                    WHEN ROW_NUMBER() OVER (
+                        PARTITION BY c.factura_id
+                        ORDER BY c.fecha_orden DESC, c.movimiento_id DESC
+                    ) = 1
+                    THEN r.retencion_sin_aplicar
                 END AS retencion_sin_aplicar,
+                CASE
+                    WHEN ROW_NUMBER() OVER (
+                        PARTITION BY c.factura_id
+                        ORDER BY c.fecha_orden DESC, c.movimiento_id DESC
+                    ) = 1
+                    THEN COALESCE(r.retencion_pendiente, 0)
+                    ELSE 0
+                END AS retencion_pendiente,
+                CASE
+                    WHEN ROW_NUMBER() OVER (
+                        PARTITION BY c.factura_id
+                        ORDER BY c.fecha_orden DESC, c.movimiento_id DESC
+                    ) = 1
+                    THEN r.fecha_retencion_aplicada
+                END AS fecha_retencion_aplicada,
+                CASE WHEN ncr.factura_id IS NULL THEN 'NO' ELSE 'SI' END AS tiene_nota_credito,
+                ncr.monto_nota_credito_aplicado,
+                ncr.fechas_nota_credito_aplicada,
                 CASE
                     WHEN ac_reporte.monto_recibido IS NOT NULL THEN ac_reporte.monto_recibido
                     WHEN pnia.id = primera.id THEN pni.monto_original
@@ -664,6 +767,7 @@ class Librocobrosrep extends Component
                 ROUND(CASE WHEN COALESCE(c.total, 0) > 0 THEN c.monto_cobrado * COALESCE(c.sub_total, 0) / c.total ELSE c.monto_cobrado END, 2) AS subtotal,
                 ROUND(CASE WHEN c.tipo_venta_id = 3 OR COALESCE(c.total, 0) <= 0 THEN 0 ELSE c.monto_cobrado - (c.monto_cobrado * COALESCE(c.sub_total, 0) / c.total) END, 2) AS isv,
                 c.monto_cobrado AS total_factura,
+                c.factura_id AS _factura_id,
                 c.cliente_id AS _cliente_id,
                 c.vendedor AS _vendedor_id,
                 c._banco_id,
@@ -671,10 +775,6 @@ class Librocobrosrep extends Component
                 c.orden_tipo AS _orden_tipo,
                 c.movimiento_id AS _movimiento_id
             FROM calculados c
-            LEFT JOIN aplicacion_pagos ap ON ap.id = (
-                SELECT MAX(ap_activa.id) FROM aplicacion_pagos ap_activa
-                WHERE ap_activa.factura_id = c.factura_id AND ap_activa.estado = 1
-            )
             LEFT JOIN abonos_creditos ac_reporte ON ac_reporte.id = c.movimiento_id AND c.orden_tipo = 1
             LEFT JOIN pni_aplicaciones pnia ON pnia.abono_id = ac_reporte.id
             LEFT JOIN pagos_no_identificados pni ON pni.id = pnia.pago_id
@@ -684,6 +784,8 @@ class Librocobrosrep extends Component
                 INNER JOIN abonos_creditos aplicado ON aplicado.id = pa.abono_id AND aplicado.estado_abono = 1
                 GROUP BY pa.pago_id
             ) primera ON primera.pago_id = pni.id
+            LEFT JOIN retenciones r ON r.factura_id = c.factura_id
+            LEFT JOIN notas_credito_resumen ncr ON ncr.factura_id = c.factura_id
             LEFT JOIN users u ON u.id = c.vendedor
             LEFT JOIN users tele ON tele.id = c.users_id
             LEFT JOIN users gestor ON gestor.id = c.gestor_entrega
@@ -730,8 +832,14 @@ class Librocobrosrep extends Component
                 NULL AS fecha_venta, NULL AS fecha_vencimiento,
                 p.fecha_pago, COALESCE(cliente.nombre, '') AS cliente,
                 '' AS asesor_comercial, '' AS teleasesor, '' AS gestor_entrega, '' AS factura,
+                'NO' AS es_expo,
                 p.saldo_disponible AS monto_cobrado,
                 NULL AS retencion_sin_aplicar,
+                0 AS retencion_pendiente,
+                NULL AS fecha_retencion_aplicada,
+                'NO' AS tiene_nota_credito,
+                NULL AS monto_nota_credito_aplicado,
+                NULL AS fechas_nota_credito_aplicada,
                 CASE WHEN EXISTS (SELECT 1 FROM pni_aplicaciones pa WHERE pa.pago_id = p.id)
                     THEN 0 ELSE p.monto_original END AS monto_recibido,
                 CASE WHEN EXISTS (SELECT 1 FROM pni_aplicaciones pa WHERE pa.pago_id = p.id)
@@ -747,7 +855,7 @@ class Librocobrosrep extends Component
                 b.nombre AS banco, p.cuenta_bancaria AS cuenta_banco,
                 p.observaciones, NULL AS exonerado, NULL AS gravado,
                 NULL AS excento, NULL AS subtotal, NULL AS isv, NULL AS total_factura,
-                p.cliente_id AS _cliente_id, NULL AS _vendedor_id, p.banco_id AS _banco_id,
+                NULL AS _factura_id, p.cliente_id AS _cliente_id, NULL AS _vendedor_id, p.banco_id AS _banco_id,
                 p.fecha_pago AS _fecha_orden, 5 AS _orden_tipo, p.id AS _movimiento_id
             ");
         $sql = 'SELECT * FROM (' . $sql . ' UNION ALL ' . $depositos->toSql() . ') reporte'

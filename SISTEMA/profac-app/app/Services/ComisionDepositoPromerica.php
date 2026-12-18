@@ -76,8 +76,26 @@ class ComisionDepositoPromerica
         return (int) $entero * 100 + (int) str_pad($decimal, 2, '0');
     }
 
+    public static function centavosConSigno(string $monto): int
+    {
+        if (!preg_match('/^-?\d{1,10}(?:\.\d{1,2})?$/D', $monto)) {
+            throw new \InvalidArgumentException('El monto debe tener hasta dos decimales.');
+        }
+
+        $esNegativo = str_starts_with($monto, '-');
+        $centavos = self::centavos($esNegativo ? substr($monto, 1) : $monto);
+
+        return $esNegativo ? -$centavos : $centavos;
+    }
+
     public static function decimal(int $centavos): string
     {
-        return intdiv($centavos, 100) . '.' . str_pad((string) ($centavos % 100), 2, '0', STR_PAD_LEFT);
+        $esNegativo = $centavos < 0;
+        $valorAbsoluto = abs($centavos);
+
+        return ($esNegativo ? '-' : '')
+            . intdiv($valorAbsoluto, 100)
+            . '.'
+            . str_pad((string) ($valorAbsoluto % 100), 2, '0', STR_PAD_LEFT);
     }
 }

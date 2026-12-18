@@ -249,7 +249,7 @@
                                             <small class="form-text text-info">Recibido: L {{ number_format(\App\Services\ComisionDepositoPromerica::centavos($nuevo['monto']) / 100, 2) }} · Comisión: L {{ number_format($comisionRegistro / 100, 2) }} · Disponible para aplicar: L {{ number_format($montoNetoRegistro / 100, 2) }}</small>
                                         @endif
                                     </div>
-                                    <div class="col-md-4 form-group"><label for="pni-fecha">Fecha de pago *</label><input id="pni-fecha" type="date" max="{{ now()->toDateString() }}" required class="form-control" wire:model="nuevo.fecha_pago"></div>
+                                    <div class="col-md-4 form-group"><label for="pni-fecha">Fecha del comprobante de pago *</label><input id="pni-fecha" type="date" max="{{ now()->toDateString() }}" required class="form-control" wire:model="nuevo.fecha_pago"></div>
                                     <div class="col-md-3 form-group"><label for="pni-hora">Hora de pago <span class="text-muted font-weight-normal">(opcional)</span></label><input id="pni-hora" type="time" class="form-control" wire:model="nuevo.hora_pago"><small>Hora local del depósito, si se conoce.</small></div>
                                 </div></div>
                                 <div class="pni-panel">
@@ -307,6 +307,11 @@
                             </div>
                             <div class="pni-panel">
                             <p class="pni-section"><i class="fa fa-money mr-1" aria-hidden="true"></i>3. Importe y distribución</p>
+                            <div class="form-group">
+                                <label for="pni-fecha-registro">Fecha de registro de la aplicación</label>
+                                <input id="pni-fecha-registro" type="date" readonly class="form-control" value="{{ now()->toDateString() }}">
+                                <small>Se guardará la fecha real al confirmar y se usará para comisiones si se cancela la factura.</small>
+                            </div>
                             <div class="row">
                                 <div class="col-12 form-group" wire:key="importe-{{ $clienteDestino }}-{{ $facturaDestino }}">
                                     <label for="pni-aplicar-monto">Monto a aplicar *</label>

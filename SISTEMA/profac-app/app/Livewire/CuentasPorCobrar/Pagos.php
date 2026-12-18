@@ -34,6 +34,8 @@ use App\Services\Comisiones\AplicadorRetencionesMora;
 use App\Services\Comisiones\FechaEfectivaComision;
 use App\Services\NotaCredito\GestorCreditoNota;
 use App\Services\ComisionDepositoPromerica;
+use App\Services\PagosNoIdentificadosService;
+use App\Services\RetencionFactura;
 
 
 
@@ -146,14 +148,14 @@ class Pagos extends Component
                     - ap.total_factura_cargo
                 ), 2),
                 ap.total_factura_cargo = CASE WHEN f.tipo_venta_id = 3 THEN f.sub_total ELSE f.total END,
-                ap.retencion_isv_factura = CASE WHEN f.tipo_venta_id = 3 THEN 0 ELSE f.isv END,
+                ap.retencion_isv_factura = CASE WHEN ap.retencion_aplicada = 1 THEN ap.retencion_isv_factura WHEN f.tipo_venta_id = 3 THEN 0 ELSE f.isv END,
                 ap.ultimo_usr_actualizo = ?,
                 ap.updated_at = NOW()
             WHERE ap.cliente_id = ?
               AND ap.estado = 1
               AND (
                   ABS((CASE WHEN f.tipo_venta_id = 3 THEN f.sub_total ELSE f.total END) - ap.total_factura_cargo) >= 0.005
-                  OR ABS((CASE WHEN f.tipo_venta_id = 3 THEN 0 ELSE f.isv END) - ap.retencion_isv_factura) >= 0.005
+                  OR (ap.retencion_aplicada = 0 AND ABS((CASE WHEN f.tipo_venta_id = 3 THEN 0 ELSE f.isv END) - ap.retencion_isv_factura) >= 0.005)
               )
         ", [Auth::id() ?? 0, $clienteId]);
     }
@@ -652,8 +654,32 @@ class Pagos extends Component
     ///////////////////////////////////////////////////////////////////////////////////////////////////!SECTION
     ///////////////////////////////GESTIONES DE RETENCION DE ISV
 
+    public function calcularRetencion(Request $request, RetencionFactura $retencion)
+    {
+        $datos = $request->validate([
+            'cuenta_id' => 'required|integer',
+            'factura_id' => 'required|integer',
+        ]);
+        $cuenta = DB::table('aplicacion_pagos')->where('id', $datos['cuenta_id'])
+            ->where('factura_id', $datos['factura_id'])->where('estado', 1)
+            ->where('estado_cerrado', '<>', 2)->where('retencion_aplicada', 0)->first(['saldo']);
+        if (!$cuenta) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'cuenta' => 'La factura no admite una nueva gestión de retención.',
+            ]);
+        }
+        $monto = $retencion->calcular((int) $datos['factura_id']);
+
+        return response()->json([
+            'monto' => PagosNoIdentificadosService::decimal($monto),
+            'saldo' => number_format((float) $cuenta->saldo, 2, '.', ''),
+        ]);
+    }
+
     public function gestionRetencion( Request $request){
 
+        $archivoRetencion = null;
+        $guardado = false;
         try {
 
                         $request->validate([
@@ -661,40 +687,59 @@ class Pagos extends Component
                             'idFacturaRetencion'  => 'required|integer',
                             'comentario_retencion'=> 'required|string|max:500',
                             'selectTiporetencion' => 'required|in:1,2',
-                            'montoRetencion'      => 'required',
+                            'montoRetencion'      => 'required_if:selectTiporetencion,2',
                             'numero_retencion'    => 'nullable|string|max:100',
                             'doc_retencion'       => 'nullable|file|mimes:jpg,jpeg,png,pdf|max:5120',
                         ]);
 
-                        $comentarioRetencion = str_replace("'", "''", (string) $request->comentario_retencion);
                         $fechaPosteoRetencion = now();
 
-
-                         $cuentas2 = DB::select("
-
-                        CALL sp_aplicacion_pagos(
-                            '4',
-                            '0',
-                            '".Auth::user()->id."',
-                            '".$request->idFacturaRetencion."',
-                            '".$comentarioRetencion."',
-                            '".$request->codAplicPago."',
-                            '".$request->selectTiporetencion."',
-                            '".$request->montoRetencion."',
-                            @estado, @msjResultado);");
-
-
-                        //dd($cuentas2[0]->estado);
-
-                        if ($cuentas2[0]->estado == -1) {
-                            return response()->json([
-                                "text" => "Ha ocurrido un error al insertar facturas en aplicacion de pagos.",
-                                "icon" => "error",
-                                "title"=>"Error!"
-                            ],402);
+                        $resultado = DB::transaction(function () use ($request, $fechaPosteoRetencion, &$archivoRetencion) {
+                        $cuenta = DB::table('aplicacion_pagos')->where('id', (int) $request->codAplicPago)
+                            ->where('factura_id', (int) $request->idFacturaRetencion)
+                            ->where('estado', 1)->where('estado_cerrado', '<>', 2)
+                            ->lockForUpdate()->first();
+                        if (!$cuenta || (int) $cuenta->retencion_aplicada !== 0) {
+                            throw \Illuminate\Validation\ValidationException::withMessages([
+                                'retencion' => 'La factura ya no admite esta gestión de retención.',
+                            ]);
                         }
+                        $retencionAplica = (int) $request->selectTiporetencion === 2;
+                        $monto = 0;
+                        if ($retencionAplica) {
+                            $monto = app(RetencionFactura::class)->calcular((int) $cuenta->factura_id, true);
+                            if ($monto <= 0) {
+                                throw \Illuminate\Validation\ValidationException::withMessages([
+                                    'retencion' => 'La factura no tiene impuesto pendiente para retener.',
+                                ]);
+                            }
+                            $mostrado = PagosNoIdentificadosService::centavos((string) $request->montoRetencion);
+                            if ($mostrado !== $monto) {
+                                throw \Illuminate\Validation\ValidationException::withMessages([
+                                    'retencion' => 'El monto de retención cambió. Cierre el formulario y revíselo nuevamente.',
+                                ]);
+                            }
+                            $saldo = (int) round((float) $cuenta->saldo * 100);
+                            if ($monto > $saldo) {
+                                throw \Illuminate\Validation\ValidationException::withMessages([
+                                    'retencion' => 'La retención calculada supera el saldo pendiente en L '
+                                        . PagosNoIdentificadosService::decimal($monto - $saldo) . '. Solicite revisión.',
+                                ]);
+                            }
+                        }
+                        $cambios = [
+                            'estado_retencion_isv' => (int) $request->selectTiporetencion,
+                            'comentario_retencion' => (string) $request->comentario_retencion,
+                            'ultimo_usr_actualizo' => Auth::id(),
+                            'retencion_aplicada' => 1,
+                            'updated_at' => $fechaPosteoRetencion,
+                        ];
+                        if ($retencionAplica) {
+                            $cambios['saldo'] = PagosNoIdentificadosService::decimal($saldo - $monto);
+                            $cambios['retencion_isv_factura'] = PagosNoIdentificadosService::decimal($monto);
+                        }
+                        DB::table('aplicacion_pagos')->where('id', $cuenta->id)->update($cambios);
 
-                        $archivoRetencion = null;
                         $file = $request->file('doc_retencion');
                         if ($file !== null) {
                             $folderPath = public_path('documentos_retenciones_cxc');
@@ -702,7 +747,7 @@ class Pagos extends Component
                                 File::makeDirectory($folderPath, 0755, true);
                             }
 
-                            $fileName = 'retencion_'.time().'_'.$request->codAplicPago.'.'.$file->getClientOriginalExtension();
+                            $fileName = 'retencion_'.(string) \Illuminate\Support\Str::uuid().'.'.$file->getClientOriginalExtension();
                             $file->move($folderPath, $fileName);
                             $archivoRetencion = '/documentos_retenciones_cxc/'.$fileName;
                         }
@@ -730,59 +775,45 @@ class Pagos extends Component
                             ->select('factura_id', 'saldo', 'estado_cerrado')
                             ->first();
 
-                        $retencionAplica = ((int) $request->selectTiporetencion === 2);
                         $saldoPost = (float) ($apPostRetencion->saldo ?? 0);
                         $cierraPorRetencion = false;
                         $fechaPagoComision = null;
                         $fuenteFechaComision = null;
 
-                        if ($retencionAplica && $apPostRetencion && $saldoPost <= 0.0001) {
+                        if ($retencionAplica && $apPostRetencion && abs(round($saldoPost, 2)) <= 0.01) {
                             $cierraPorRetencion = true;
                             DB::table('aplicacion_pagos')
                                 ->where('id', (int) $request->codAplicPago)
                                 ->update(['saldo' => 0, 'updated_at' => now()]);
 
                             if ((int) ($apPostRetencion->estado_cerrado ?? 0) !== 2) {
-                                $cierreRetencion = DB::select(" 
-                                    CALL sp_aplicacion_pagos(
-                                        '9',
-                                        '0',
-                                        '".Auth::user()->id."',
-                                        '0',
-                                        'CIERRE AUTOMATICO POR RETENCION',
-                                        '".$request->codAplicPago."',
-                                        '0',
-                                        '0',
-                                        @estado,
-                                        @msjResultado);");
-
-                                if (($cierreRetencion[0]->estado ?? -1) == -1) {
-                                    return response()->json([
-                                        "text" => "Ha ocurrido un error al cerrar automaticamente la factura por retencion.",
-                                        "icon" => "error",
-                                        "title"=>"Error!"
-                                    ],402);
-                                }
-
-                                $apTrasCierre = DB::table('aplicacion_pagos')
+                                DB::table('aplicacion_pagos')
                                     ->where('id', (int) $request->codAplicPago)
-                                    ->select('estado_cerrado')
-                                    ->first();
-
-                                if (!$apTrasCierre || (int) $apTrasCierre->estado_cerrado !== 2) {
-                                    DB::table('aplicacion_pagos')
-                                        ->where('id', (int) $request->codAplicPago)
-                                        ->update([
-                                            'estado_cerrado'       => 2,
-                                            'usr_cerro'            => Auth::id(),
-                                            'fecha_cierre_factura' => now(),
-                                            'ultimo_usr_actualizo' => Auth::id(),
-                                            'updated_at'           => now(),
-                                        ]);
-                                }
+                                    ->update([
+                                        'estado_cerrado'       => 2,
+                                        'usr_cerro'            => Auth::id(),
+                                        'fecha_cierre_factura' => $fechaPosteoRetencion,
+                                        'comentario'           => 'CIERRE AUTOMATICO POR RETENCION',
+                                        'ultimo_usr_actualizo' => Auth::id(),
+                                        'updated_at'           => $fechaPosteoRetencion,
+                                    ]);
                             }
 
-                            $periodoComision = app(FechaEfectivaComision::class)->marcarCierre(
+                            $fechaComision = app(FechaEfectivaComision::class);
+                            $periodoPrevisto = $fechaComision->resolver($fechaPosteoRetencion);
+                            $periodoAsignado = $periodoPrevisto['asignado']->toDateString();
+                            DB::table('comision_periodo')->insertOrIgnore([
+                                'periodo' => $periodoAsignado, 'estado' => 0,
+                                'created_at' => $fechaPosteoRetencion, 'updated_at' => $fechaPosteoRetencion,
+                            ]);
+                            $periodoBloqueado = DB::table('comision_periodo')->where('periodo', $periodoAsignado)
+                                ->lockForUpdate()->first();
+                            if (!$periodoBloqueado || (int) $periodoBloqueado->estado === 1) {
+                                throw \Illuminate\Validation\ValidationException::withMessages([
+                                    'retencion' => 'El período de comisión acaba de conciliarse. Revise e intente nuevamente.',
+                                ]);
+                            }
+                            $periodoComision = $fechaComision->marcarCierre(
                                 (int) $request->codAplicPago,
                                 FechaEfectivaComision::ORIGEN_RETENCION_GOBIERNO,
                                 $fechaPosteoRetencion
@@ -819,7 +850,7 @@ class Pagos extends Component
                             $archivoRetencion
                         );
 
-                        return response()->json([
+                        return [
                             "icon" => "success",
                             "text" => "Retención gestionada correctamente.",
                             "title"=>"Exito!",
@@ -829,7 +860,10 @@ class Pagos extends Component
                                 "fecha_evento_comision" => $fechaPosteoRetencion->toDateString(),
                                 "fuente_fecha_comision" => $fuenteFechaComision,
                             ]
-                        ],200);
+                        ];
+                        });
+                        $guardado = true;
+                        return response()->json($resultado, 200);
 
             }catch (QueryException $e) {
             return response()->json([
@@ -844,6 +878,12 @@ class Pagos extends Component
                 "title" => "Datos incompletos",
                 "text"  => collect($e->errors())->flatten()->first() ?? 'Revise los datos de retención.'
             ], 422);
+        } finally {
+            if (!$guardado && $archivoRetencion !== null) {
+                if (!File::delete(public_path(ltrim($archivoRetencion, '/')))) {
+                    \Log::warning('No se pudo eliminar el archivo de una retención no guardada.', ['archivo' => $archivoRetencion]);
+                }
+            }
         }
 
     }
@@ -1635,7 +1675,7 @@ class Pagos extends Component
                        if ($creditoCli->credito_inicial !=0) {
                         $creditoActual = (string) ($creditoCli->credito ?? '0');
                         $creditoActualCentavos = $creditoActual !== ''
-                            ? ComisionDepositoPromerica::centavos($creditoActual)
+                            ? ComisionDepositoPromerica::centavosConSigno($creditoActual)
                             : 0;
                         $homologoCredito = ComisionDepositoPromerica::decimal(
                             $creditoActualCentavos + $desglose['monto_aplicado']
@@ -2357,6 +2397,7 @@ class Pagos extends Component
             $consulta = DB::table('factura_retencion_seguimiento as frs')
                 ->join('factura as f', 'f.id', '=', 'frs.factura_id')
                 ->join('cliente as c', 'c.id', '=', 'frs.cliente_id')
+                ->leftJoin('aplicacion_pagos as ap_ret', 'ap_ret.id', '=', 'frs.aplicacion_pagos_id')
                 ->leftJoinSub($abonosAnulados, 'aa', function ($join) {
                     $join->on('aa.factura_id', '=', 'frs.factura_id')
                         ->on('aa.aplicacion_pagos_id', '=', 'frs.aplicacion_pagos_id');

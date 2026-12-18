@@ -1209,6 +1209,7 @@ Route::middleware(['auth:sanctum', 'verified', 'check.password.change'])->group(
     Route::get('/aplicacion/pagos/listar/historico-retenciones/{id}', [Pagos::class, 'listarHistoricoRetenciones']);
 
     Route::post('/pagos/retencion/guardar', [Pagos::class, 'gestionRetencion']);
+    Route::get('/pagos/retencion/calcular', [Pagos::class, 'calcularRetencion']);
     Route::post('/pagos/notacredito/guardar', [Pagos::class, 'gestionNC']);
     Route::post('/pagos/notadebito/guardar', [Pagos::class, 'gestionND']);
     Route::post('/pagos/otrosmov/guardar', [Pagos::class, 'guardarOtroMov']);
