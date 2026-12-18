@@ -487,6 +487,126 @@ class ComisionesRulesTest extends TestCase
         $this->assertCount(0, $cierresOctubre);
     }
 
+    public function test_projection_uses_retention_date_when_retention_is_the_closing_movement(): void
+    {
+        DB::table('aplicacion_pagos')->insert([
+            'id' => 40001,
+            'factura_id' => 50001,
+            'estado' => 1,
+            'estado_cerrado' => 2,
+            'saldo' => 0,
+            'fecha_cierre_factura' => '2026-12-14 10:00:00',
+        ]);
+        DB::table('abonos_creditos')->insert([
+            'id' => 40002,
+            'aplicacion_pagos_id' => 40001,
+            'factura_id' => 50001,
+            'estado_abono' => 1,
+            'fecha_pago' => '2026-11-18',
+        ]);
+        DB::table('factura_retencion_seguimiento')->insert([
+            'factura_id' => 50001,
+            'aplicacion_pagos_id' => 40001,
+            'estado' => 'aplicada',
+            'fecha_resolucion' => '2026-12-14 10:00:01',
+        ]);
+
+        $method = new \ReflectionMethod(ReportesComisionesGenerales::class, 'queryCierresProyeccion');
+        $cierresNoviembre = $method->invoke(app(ReportesComisionesGenerales::class))
+            ->havingBetween('fecha_pago_cierre', ['2026-11-01', '2026-11-30'])
+            ->get();
+        $cierresDiciembre = $method->invoke(app(ReportesComisionesGenerales::class))
+            ->havingBetween('fecha_pago_cierre', ['2026-12-01', '2026-12-31'])
+            ->get();
+
+        $this->assertCount(0, $cierresNoviembre);
+        $this->assertCount(1, $cierresDiciembre);
+        $this->assertSame('2026-12-14', $cierresDiciembre->first()->fecha_pago_cierre);
+    }
+
+    public function test_projection_uses_later_movement_date_when_retention_did_not_close_invoice(): void
+    {
+        DB::table('aplicacion_pagos')->insert([
+            'id' => 40003,
+            'factura_id' => 50002,
+            'estado' => 1,
+            'estado_cerrado' => 2,
+            'saldo' => 0,
+            'fecha_cierre_factura' => '2027-01-05 09:00:00',
+        ]);
+        DB::table('abonos_creditos')->insert([
+            'id' => 40004,
+            'aplicacion_pagos_id' => 40003,
+            'factura_id' => 50002,
+            'estado_abono' => 1,
+            'fecha_pago' => '2026-11-18',
+        ]);
+        DB::table('factura_retencion_seguimiento')->insert([
+            'factura_id' => 50002,
+            'aplicacion_pagos_id' => 40003,
+            'estado' => 'aplicada',
+            'fecha_resolucion' => '2026-12-14 10:00:01',
+        ]);
+        DB::table('otros_movimientos')->insert([
+            'id' => 40005,
+            'aplicacion_pagos_id' => 40003,
+            'factura_id' => 50002,
+            'estado' => 1,
+            'tipo_movimiento' => 2,
+            'created_at' => '2027-01-05 09:00:00',
+            'updated_at' => '2027-01-05 09:00:00',
+        ]);
+
+        $method = new \ReflectionMethod(ReportesComisionesGenerales::class, 'queryCierresProyeccion');
+        $cierresDiciembre = $method->invoke(app(ReportesComisionesGenerales::class))
+            ->havingBetween('fecha_pago_cierre', ['2026-12-01', '2026-12-31'])
+            ->get();
+        $cierresEnero = $method->invoke(app(ReportesComisionesGenerales::class))
+            ->havingBetween('fecha_pago_cierre', ['2027-01-01', '2027-01-31'])
+            ->get();
+
+        $this->assertCount(0, $cierresDiciembre);
+        $this->assertCount(1, $cierresEnero);
+        $this->assertSame('2027-01-05', $cierresEnero->first()->fecha_pago_cierre);
+    }
+
+    public function test_projection_keeps_payment_date_for_retentions_before_december_2026(): void
+    {
+        DB::table('aplicacion_pagos')->insert([
+            'id' => 40006,
+            'factura_id' => 50003,
+            'estado' => 1,
+            'estado_cerrado' => 2,
+            'saldo' => 0,
+            'fecha_cierre_factura' => '2026-11-20 10:00:00',
+        ]);
+        DB::table('abonos_creditos')->insert([
+            'id' => 40007,
+            'aplicacion_pagos_id' => 40006,
+            'factura_id' => 50003,
+            'estado_abono' => 1,
+            'fecha_pago' => '2026-10-15',
+        ]);
+        DB::table('factura_retencion_seguimiento')->insert([
+            'factura_id' => 50003,
+            'aplicacion_pagos_id' => 40006,
+            'estado' => 'aplicada',
+            'fecha_resolucion' => '2026-11-20 10:00:01',
+        ]);
+
+        $method = new \ReflectionMethod(ReportesComisionesGenerales::class, 'queryCierresProyeccion');
+        $cierresOctubre = $method->invoke(app(ReportesComisionesGenerales::class))
+            ->havingBetween('fecha_pago_cierre', ['2026-10-01', '2026-10-31'])
+            ->get();
+        $cierresNoviembre = $method->invoke(app(ReportesComisionesGenerales::class))
+            ->havingBetween('fecha_pago_cierre', ['2026-11-01', '2026-11-30'])
+            ->get();
+
+        $this->assertCount(1, $cierresOctubre);
+        $this->assertSame('2026-10-15', $cierresOctubre->first()->fecha_pago_cierre);
+        $this->assertCount(0, $cierresNoviembre);
+    }
+
     public function test_cent_adjustment_invoice_uses_payment_date_only_in_august(): void
     {
         DB::table('factura')->insert([
@@ -1299,6 +1419,7 @@ class ComisionesRulesTest extends TestCase
         Schema::create('nota_credito', function (Blueprint $table) {
             $table->increments('id');
             $table->date('fecha');
+            $table->dateTime('fecha_rebajado')->nullable();
             $table->decimal('sub_total', 12, 4);
             $table->integer('factura_id');
             $table->integer('estado_nota_id')->default(1);
@@ -1321,6 +1442,8 @@ class ComisionesRulesTest extends TestCase
             $table->integer('estado')->default(1);
             $table->integer('estado_cerrado')->default(0);
             $table->decimal('saldo', 12, 4)->default(0);
+            $table->decimal('total_notas_credito', 12, 4)->default(0);
+            $table->dateTime('fecha_cierre_factura')->nullable();
         });
 
         Schema::create('abonos_creditos', function (Blueprint $table) {
@@ -1350,6 +1473,15 @@ class ComisionesRulesTest extends TestCase
             $table->integer('factura_id');
             $table->integer('estado')->default(1);
             $table->integer('tipo_movimiento');
+            $table->timestamps();
+        });
+
+        Schema::create('factura_retencion_seguimiento', function (Blueprint $table) {
+            $table->increments('id');
+            $table->integer('factura_id')->unique();
+            $table->integer('aplicacion_pagos_id')->nullable();
+            $table->string('estado', 20);
+            $table->dateTime('fecha_resolucion')->nullable();
         });
 
         Schema::create('comision_periodo', function (Blueprint $table) {

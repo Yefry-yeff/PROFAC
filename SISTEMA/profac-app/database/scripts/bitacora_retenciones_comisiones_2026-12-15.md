@@ -729,3 +729,227 @@ totales existentes conservan sus cálculos anteriores.
   `000-001-01-00044698`, con fechas 24/09/2026 y 10/11/2026.
 - No se actualizaron notas de crédito, facturas, aplicaciones de pagos ni otros
   datos transaccionales.
+
+---
+
+# Trabajo del 18 de diciembre de 2026
+
+## Fecha efectiva de comisión por cierre mediante retención en Proyecciones
+
+Se ajustó exclusivamente la lectura de cierres en el módulo de Proyecciones.
+No se modificó el flujo que aplica pagos o retenciones, ni se actualizaron
+comisiones históricas.
+
+### Regla implementada
+
+Cuando una retención aplicada es el movimiento que deja la aplicación de pagos
+cerrada y con saldo cero, Proyecciones utiliza como fecha efectiva de comisión
+la fecha en que se resolvió la retención.
+
+La regla entra en vigencia para retenciones resueltas desde el **01/12/2026**.
+Las retenciones aplicadas antes de esa fecha conservan el criterio anterior y
+no se reclasifican al regenerar Proyecciones.
+
+Para reconocer el cierre por retención deben cumplirse todas estas condiciones:
+
+1. La aplicación de pagos está activa.
+2. `estado_cerrado = 2`.
+3. El saldo es menor o igual a `0.0001`.
+4. Existe un seguimiento en `factura_retencion_seguimiento` con estado
+   `aplicada`.
+5. El seguimiento pertenece a la misma factura y aplicación de pagos.
+6. La fecha de resolución de la retención coincide con
+   `aplicacion_pagos.fecha_cierre_factura`.
+
+Si la retención fue aplicada pero la factura cerró posteriormente mediante nota
+de crédito u otro movimiento, la retención no define el período. Se conserva la
+fecha del movimiento posterior que produjo el cierre.
+
+Los cierres normales por abono completo mantienen la fecha del último abono.
+Las reglas existentes para notas de crédito y otros movimientos permanecen
+vigentes.
+
+### Alcance
+
+El cambio se limita a:
+
+- Tabla de Proyecciones.
+- Nómina proyectada generada desde Proyecciones.
+- Cálculo de Política Anterior usado por la nómina proyectada.
+- Cuadre Libro de Cobros versus Proyecciones.
+
+No se modificaron:
+
+- `Pagos::gestionRetencion`.
+- `GeneradorFacturasComision`.
+- `facturas_comision`.
+- `producto_comision`.
+- `comision_empleado`.
+- Abonos, saldos, cierres o retenciones almacenadas.
+- Comisiones históricas de octubre o noviembre.
+- Archivos de nómina descargados previamente.
+
+Por esta restricción, una proyección regenerada puede mostrar una factura en el
+mes correcto del cierre por retención aunque una comisión histórica ya
+persistida conserve el mes anterior. No se realiza ninguna migración o
+regularización automática.
+
+La regla puede retirar de un rango anterior una factura cuyo cierre real por
+retención ocurrió desde diciembre, pero no incorpora cierres por retención
+anteriores al 01/12/2026. No actualiza las tablas de comisión ni los archivos
+que ya fueron descargados.
+
+### Archivos modificados
+
+- `app/Livewire/Comisiones/Escalado/ReportesComisionesGenerales.php`
+  - La fecha efectiva reconoce la retención aplicada que coincide con el cierre.
+  - La misma consulta se reutiliza en la nómina proyectada, Política Anterior y
+    el cuadre asociado.
+- `tests/Feature/Comisiones/ComisionesRulesTest.php`
+  - Caso de abono en noviembre y retención que cierra en diciembre.
+  - Caso de retención que no cierra y movimiento posterior que cierra en enero.
+  - Caso de retención anterior a diciembre que conserva el criterio previo.
+
+### Validaciones
+
+- Sintaxis PHP correcta en los dos archivos modificados.
+- Tres pruebas focalizadas aprobadas.
+- Nueve aserciones verificadas.
+- Base temporal de pruebas eliminada al finalizar.
+- Consulta real de solo lectura:
+  - 79 cierres vinculados a retenciones aplicadas en diciembre aparecen en
+    diciembre.
+  - 0 de esos cierres permanecen en noviembre dentro de Proyecciones.
+  - La factura `000-001-01-00045481` conserva fecha efectiva 14/12/2026.
+  - Ana Pineda en noviembre: 85 facturas y L 26,452.75 de comisión proyectada.
+  - Ana Pineda en diciembre: 37 facturas y L 4,452.57 de comisión proyectada.
+- Comparación de conjuntos antes y después:
+  - Todas las facturas agregadas o retiradas de noviembre y diciembre tienen
+    seguimiento de retención.
+  - No se incorporaron facturas sin trazabilidad de retención.
+- No se actualizaron datos transaccionales ni comisiones históricas.
+
+## Comentarios funcionales sobre la nómina de Proyecciones
+
+Durante las conciliaciones de noviembre se confirmó que el total cobrado de la
+nómina proyectada no equivale a filtrar el Libro de Cobros únicamente por
+`ESTADO = COMPLETO`.
+
+La nómina primero determina cuáles facturas quedaron cerradas dentro del
+período y luego suma todos los movimientos del Libro de Cobros realizados
+dentro de ese período para esas facturas. Por este motivo:
+
+- Un abono marcado como `PARCIAL` sí forma parte del total cobrado cuando otro
+  movimiento posterior termina de cerrar la misma factura dentro del período.
+- Una fila marcada como `COMPLETO` en el Libro de Cobros no entra en nómina si
+  la aplicación de pagos todavía tiene saldo o no posee un cierre válido.
+- Una factura puede aparecer en la cantidad de facturas con cobro L 0.00 si el
+  cierre efectivo ocurrió dentro del período, pero todos sus abonos fueron
+  registrados en meses anteriores.
+- La asignación se realiza por ID de usuario, no solamente por nombre. Dos
+  usuarios con el mismo nombre generan nóminas independientes.
+
+Casos verificados:
+
+- `000-001-01-00042588`: la nómina suma L 63,885.88 marcados como parcial y
+  L 60,926.15 marcados como completo, para un total cobrado de L 124,812.03,
+  porque la factura cerró dentro de noviembre.
+- `000-001-01-00044698`: el movimiento de L 5,069.20 aparece como parcial en
+  el Libro de Cobros, pero la nota de crédito aplicada el 10/11/2026 terminó de
+  cerrar la factura.
+- `000-001-01-00045546`: el Libro de Cobros indica completo, pero la aplicación
+  conserva saldo L 37,245.60 y `estado_cerrado = 0`; por eso no se incluye en
+  nómina.
+- `000-001-01-00043319`: está cerrada, pero pertenece al usuario 135 llamado
+  Josue Cerritos, no al usuario 57 usado en la nómina conciliada.
+- `000-001-01-00044304` y `000-001-01-00044366`: forman parte de la proyección
+  de noviembre por su fecha de cierre, pero aportan L 0.00 al total cobrado de
+  noviembre porque sus abonos pertenecen a períodos anteriores.
+
+Este comportamiento ya existía en Proyecciones y no fue modificado durante
+este trabajo. Se documenta para interpretar correctamente futuros cuadres.
+
+## Scripts de regularización preparados
+
+Se agregaron scripts transaccionales independientes para corregir cierres
+puntuales detectados durante las conciliaciones. Estos scripts no forman parte
+de la ejecución automática de Proyecciones y no insertan directamente registros
+en `facturas_comision`.
+
+### Factura `000-001-01-00036214`
+
+Archivo:
+`database/scripts/registrar_cobro_sin_comision_factura_00036214.sql`.
+
+- Registra el cierre para que L 86,110.00 formen parte del total cobrado.
+- Mantiene la comisión de la factura en L 0.00.
+- No modifica las demás comisiones de la empleada.
+
+### Factura `000-001-01-00044834`
+
+Archivo:
+`database/scripts/habilitar_cobro_y_comision_factura_00044834.sql`.
+
+- Corrige el cierre para que L 4,321.70 formen parte del total cobrado.
+- Permite que Proyecciones aplique las reglas de comisión existentes.
+- No crea la comisión directamente.
+
+### Cierres de Madelin Sierra
+
+Archivo:
+`database/scripts/habilitar_cierres_madelin_noviembre_2026.sql`.
+
+Facturas incluidas:
+
+- `000-001-01-00045784`.
+- `000-001-01-00045774`.
+- `000-001-01-00045369`.
+- `000-001-01-00045161`.
+- `000-001-01-00045525`.
+
+El script:
+
+- Valida exactamente las facturas y aplicaciones esperadas.
+- Confirma saldo cero, fechas y montos de abonos.
+- Confirma la configuración de los productos.
+- Verifica que no existan registros previos en `facturas_comision`.
+- Actualiza únicamente el estado y la fecha de cierre.
+- Revierte toda la operación ante cualquier inconsistencia.
+- No inserta comisiones; Proyecciones las calcula con las reglas vigentes.
+
+Después de corregir estos cierres, la nómina proyectada de Madelin mostró:
+
+- 79 facturas.
+- Total cobrado L 1,051,905.30.
+- Comisión proyectada L 5,544.32.
+
+La diferencia de L 139.04 contra el archivo conciliado corresponde a un primer
+abono de la factura `000-001-01-00045814` que no estaba incluido en dicho
+archivo. La nómina sí suma los dos abonos de esa factura.
+
+## Conciliaciones adicionales sin cambios de datos
+
+### Kevin Nuñez
+
+La diferencia de L 4,285.55 entre la nómina y la selección visible del Libro de
+Cobros correspondía a cuatro movimientos ocultos por los filtros del Excel:
+
+- `000-001-01-00045374`: L 1,261.36.
+- `000-001-01-00045086`: L 262.59.
+- `000-001-01-00044812`: L 1,380.80.
+- `000-001-01-00044813`: L 1,380.80.
+
+No se requirió corrección del sistema ni de los cierres.
+
+### Josue Cerritos
+
+Se conciliaron 128 facturas comunes sin diferencias de monto. Se identificaron
+dos aplicaciones con saldo cero que permanecen sin cerrar:
+
+- `000-001-01-00044071`: L 90,091.00.
+- `000-001-01-00044052`: L 108,713.44.
+
+No se modificaron estas aplicaciones ni se preparó un script para ellas durante
+este trabajo. Los demás movimientos ausentes de la nómina corresponden a
+facturas parciales, cierres ocurridos en diciembre, una retención aplicada en
+diciembre o una asignación al usuario duplicado 135.

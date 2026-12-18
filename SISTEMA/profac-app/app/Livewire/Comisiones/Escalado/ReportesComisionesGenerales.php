@@ -29,6 +29,8 @@ use App\Support\Comisiones\ProyeccionEspecial15;
 
 class ReportesComisionesGenerales extends Component
 {
+    private const FECHA_INICIO_CIERRE_RETENCION_PROYECCIONES = '2026-12-01';
+
     private const FACTURAS_PAGO_NETO_NOTA_CREDITO = [
         29949 => [
             'cai' => '000-001-01-00044864',
@@ -76,14 +78,30 @@ class ReportesComisionesGenerales extends Component
                 $join->on('ac.aplicacion_pagos_id', '=', 'ap.id')
                     ->where('ac.estado_abono', '=', 1);
             })
+            ->leftJoin('factura_retencion_seguimiento as frs_cierre', function ($join) {
+                $join->on('frs_cierre.factura_id', '=', 'ap.factura_id')
+                    ->on('frs_cierre.aplicacion_pagos_id', '=', 'ap.id')
+                    ->where('frs_cierre.estado', '=', 'aplicada');
+            })
             ->where('ap.estado', 1)
             ->where('ap.estado_cerrado', 2)
             ->where('ap.saldo', '<=', 0.0001)
             ->groupBy('ap.factura_id')
-            ->selectRaw("ap.factura_id,
+            ->selectRaw("MAX(ap.id) as aplicacion_pagos_id,
+                         ap.factura_id,
                          CASE
                              WHEN DATE(MAX(ap.fecha_cierre_factura)) > COALESCE(MAX(DATE(ac.fecha_pago)), '1000-01-01')
                               AND (
+                                  MAX(
+                                      CASE
+                                          WHEN frs_cierre.fecha_resolucion IS NOT NULL
+                                           AND DATE(frs_cierre.fecha_resolucion) >= '" . self::FECHA_INICIO_CIERRE_RETENCION_PROYECCIONES . "'
+                                           AND DATE(frs_cierre.fecha_resolucion) = DATE(ap.fecha_cierre_factura)
+                                              THEN 1
+                                          ELSE 0
+                                      END
+                                  ) = 1
+                                  OR
                                   (
                                       COALESCE(MAX(ap.total_notas_credito), 0) > 0
                                       AND EXISTS (
@@ -3898,17 +3916,7 @@ class ReportesComisionesGenerales extends Component
 
         // Fallback si no vienen del frontend
         if ($basePoliticaAnterior <= 0 && $comisionPoliticaAnterior <= 0 && $usuarioId > 0) {
-            $cierresParaPolitica = DB::table('aplicacion_pagos as ap')
-                ->leftJoin('abonos_creditos as ac', function ($j) {
-                    $j->on('ac.aplicacion_pagos_id', '=', 'ap.id')
-                      ->where('ac.estado_abono', '=', 1);
-                })
-                ->where('ap.estado', 1)
-                ->where('ap.estado_cerrado', 2)
-                ->where('ap.saldo', '<=', 0.0001)
-                ->groupBy('ap.id', 'ap.factura_id', 'ap.fecha_cierre_factura')
-                ->selectRaw("ap.factura_id,
-                             COALESCE(MAX(DATE(ac.fecha_pago)), DATE(ap.fecha_cierre_factura)) AS fecha_pago_cierre")
+            $cierresParaPolitica = $this->queryCierresProyeccion()
                 ->havingRaw('fecha_pago_cierre IS NOT NULL')
                 ->havingBetween('fecha_pago_cierre', [$fi, $ff])
                 ->get()
@@ -3966,17 +3974,8 @@ class ReportesComisionesGenerales extends Component
 
         if (!empty($facturasPoliticaIds)) {
             // Obtener fecha de pago (desde AP cerrada) para agrupar por mes
-            $cierresPol = DB::table('aplicacion_pagos as ap')
-                ->leftJoin('abonos_creditos as ac', function ($j) {
-                    $j->on('ac.aplicacion_pagos_id', '=', 'ap.id')
-                      ->where('ac.estado_abono', '=', 1);
-                })
-                ->where('ap.estado', 1)
-                ->where('ap.estado_cerrado', 2)
+            $cierresPol = $this->queryCierresProyeccion()
                 ->whereIn('ap.factura_id', $facturasPoliticaIds)
-                ->groupBy('ap.factura_id', 'ap.fecha_cierre_factura')
-                ->selectRaw("ap.factura_id,
-                             COALESCE(MAX(DATE(ac.fecha_pago)), DATE(ap.fecha_cierre_factura)) AS fecha_pago_cierre")
                 ->get()
                 ->keyBy('factura_id');
 
@@ -4249,18 +4248,7 @@ class ReportesComisionesGenerales extends Component
         // ── PASO 1: Facturas cerradas en el rango ─────────────────────────────
         // Idéntico al inicio de reporteProyecciones: AP cerrada, saldo<=0,
         // fecha_pago_cierre dentro del rango.
-        $cierres = DB::table('aplicacion_pagos as ap')
-            ->leftJoin('abonos_creditos as ac', function ($join) {
-                $join->on('ac.aplicacion_pagos_id', '=', 'ap.id')
-                    ->where('ac.estado_abono', '=', 1);
-            })
-            ->where('ap.estado', 1)
-            ->where('ap.estado_cerrado', 2)
-            ->where('ap.saldo', '<=', 0.0001)
-            ->groupBy('ap.id', 'ap.factura_id', 'ap.fecha_cierre_factura')
-            ->selectRaw("ap.id AS aplicacion_pagos_id,
-                         ap.factura_id,
-                         COALESCE(MAX(DATE(ac.fecha_pago)), DATE(ap.fecha_cierre_factura)) AS fecha_pago_cierre")
+        $cierres = $this->queryCierresProyeccion()
             ->havingRaw('fecha_pago_cierre IS NOT NULL')
             ->havingBetween('fecha_pago_cierre', [$fi, $ff])
             ->get();
