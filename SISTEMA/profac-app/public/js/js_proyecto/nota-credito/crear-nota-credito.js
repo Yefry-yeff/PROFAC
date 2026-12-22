@@ -371,6 +371,7 @@ function cargarProductoEnFormulario(data, mostrarModal) {
     document.getElementById('unidad').value = data.unidad_medida;
     document.getElementById('precio').value = data.precio_unidad;
     document.getElementById('subtotalproducto').value = data.sub_total;
+    document.getElementById('cantidadOriginal').value = data.cantidadOriginal;
     document.getElementById('porc_descuento').value = data.porc_descuento;
     document.getElementById('cantidadMaxima').value = data.cantidad;
     document.getElementById('precioMostrar').value = monedaLempiras(data.precio_unidad);
@@ -487,7 +488,7 @@ function agregarProductoLista(opciones) {
     let cantidad = document.getElementById('cantidad').value;
     let cantidadMaxima = document.getElementById('cantidadMaxima').value;
     let subtotalproducto = document.getElementById('subtotalproducto').value;
-    let porc_descuento = document.getElementById('porc_descuento').value;
+    let cantidadOriginal = document.getElementById('cantidadOriginal').value;
     let idProducto = document.getElementById('idProducto').value;
     let seccion = document.getElementById('seccion');
     let seccionId = seccion.value;
@@ -547,8 +548,6 @@ function agregarProductoLista(opciones) {
     let unidad = document.getElementById('unidad').value;
     let precio = document.getElementById('precio').value;
 
-
-    let unidad_venta = document.getElementById('unidad_venta').value;
     let isvVenta = document.getElementById('isvVenta').value;
 
 
@@ -561,24 +560,33 @@ function agregarProductoLista(opciones) {
     let bodegaTexto = bodega.options[bodega.selectedIndex].text;
     let seccionTexto = seccion.options[seccion.selectedIndex].text;
 
-    let subTotalAnt = precio * cantidad * unidad_venta;
-    let subTotal = subTotalAnt - (subTotalAnt*(porc_descuento/100));
+    if (!Number.isFinite(+cantidadOriginal) || +cantidadOriginal <= 0
+        || !Number.isFinite(+subtotalproducto) || +subtotalproducto <= 0) {
+        Swal.fire({
+            icon: 'error',
+            title: 'Error',
+            text: 'No se puede calcular la devolución: los importes del producto en la factura no son válidos.'
+        });
+        return false;
+    }
+
+    let subTotal = +((+subtotalproducto * +cantidad) / +cantidadOriginal).toFixed(2);
 
     let isv = 0 ;
     if (+isvVenta !== 0) {
-        if (!Number.isFinite(+isvVenta) || !Number.isFinite(+subtotalproducto) || +subtotalproducto <= 0) {
+        if (!Number.isFinite(+isvVenta)) {
             Swal.fire({
                 icon: 'error',
                 title: 'Error',
-                text: 'No se puede calcular el ISV: los importes del producto en la factura no son válidos.'
+                text: 'No se puede calcular el ISV: el impuesto facturado del producto no es válido.'
             });
             return false;
         }
         // Prorratear el impuesto facturado, no la tasa actual del catálogo.
-        isv = subTotal * (+isvVenta / +subtotalproducto);
+        isv = +(subTotal * (+isvVenta / +subtotalproducto)).toFixed(2);
     }
 
-    let total = subTotal + isv;
+    let total = +(subTotal + isv).toFixed(2);
 
 
     let html = `

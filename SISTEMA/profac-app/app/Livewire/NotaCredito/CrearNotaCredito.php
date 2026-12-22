@@ -216,6 +216,7 @@ class CrearNotaCredito extends Component
             G.unidad_venta,
             CASE WHEN A.tipo_venta_id = 3 THEN 0 ELSE C.isv END as porcentajeISV,
             CASE WHEN A.tipo_venta_id = 3 THEN 0 ELSE B.isv END as isVenta,
+            B.cantidad as cantidadOriginal,
             B.sub_total,
             A.porc_descuento,
             B.total AS totalVenta,
@@ -238,7 +239,7 @@ class CrearNotaCredito extends Component
         on H.id = G.unidad_medida_id
         where B.producto_id = ".$request->idProducto." and A.id =".$request->idFactura." and B.seccion_id =".$request->idSeccion."
         group by B.factura_id, B.producto_id, C.nombre, F.id, F.nombre, E.id, E.descripcion, D.id, D.descripcion,
-            B.precio_unidad, H.nombre, B.unidad_medida_venta_id, G.unidad_venta, C.isv, B.isv, B.sub_total,
+            B.precio_unidad, H.nombre, B.unidad_medida_venta_id, G.unidad_venta, C.isv, B.isv, B.cantidad, B.sub_total,
             A.porc_descuento, B.total, A.tipo_venta_id");
 
 
@@ -278,14 +279,14 @@ class CrearNotaCredito extends Component
             ->groupBy(
                 'B.factura_id', 'B.producto_id', 'C.nombre', 'F.id', 'F.nombre', 'E.id', 'E.descripcion',
                 'D.id', 'D.descripcion', 'B.precio_unidad', 'H.nombre', 'B.unidad_medida_venta_id',
-                'G.unidad_venta', 'C.isv', 'B.isv', 'B.sub_total', 'A.porc_descuento', 'B.total', 'A.tipo_venta_id'
+                'G.unidad_venta', 'C.isv', 'B.isv', 'B.cantidad', 'B.sub_total', 'A.porc_descuento', 'B.total', 'A.tipo_venta_id'
             )
             ->selectRaw('B.factura_id, B.producto_id, C.nombre as producto, F.id as bodegaId,
                 F.nombre as nombreBodega, E.id as segmentoId, E.descripcion as segmento, D.id as seccionId,
                 D.descripcion as seccion, B.precio_unidad, MAX(B.cantidad_nota_credito) as cantidad,
                 H.nombre as unidad_medida, B.unidad_medida_venta_id as idUnidadVenta, G.unidad_venta,
                 CASE WHEN A.tipo_venta_id = 3 THEN 0 ELSE C.isv END as porcentajeISV,
-                CASE WHEN A.tipo_venta_id = 3 THEN 0 ELSE B.isv END as isVenta, B.sub_total,
+                CASE WHEN A.tipo_venta_id = 3 THEN 0 ELSE B.isv END as isVenta, B.cantidad as cantidadOriginal, B.sub_total,
                 A.porc_descuento, B.total as totalVenta, A.tipo_venta_id = 3 as esExonerada')
             ->havingRaw('MAX(B.cantidad_nota_credito) > 0')
             ->get();

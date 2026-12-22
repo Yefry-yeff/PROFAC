@@ -241,6 +241,7 @@
                                     <table id="tbl_productos" class="table table-striped table-bordered table-hover">
                                         <thead class="">
                                             <tr>
+                                                <th>ID Producto</th>
                                                 <th>Producto</th>
                                                 <th>Bodega</th>
                                                 <th>Precio Unidad en Lps</th>
@@ -707,6 +708,7 @@
                             <input type="hidden" id="idFactura" name="idFactura" value="0">
                             <input type="hidden" id="idProducto" name="idProducto" value="0">
                             <input type="hidden" id="subtotalproducto" name="subtotalproducto" value="0">
+                            <input type="hidden" id="cantidadOriginal" name="cantidadOriginal" value="0">
                             <input type="hidden" id="porc_descuento" name="porc_descuento" value="0">
                             <input type="hidden" id="idMedidaVenta" name="idMedidaVenta" value="0">
                             <input type="hidden" id="unidad_venta" name="unidad_venta" value="0">
@@ -1118,6 +1120,10 @@
                 'type': 'post'
             },
             "columns": [{
+                    data: 'producto_id',
+                    searchable: true
+                },
+                {
                     data: 'nombre'
                 },
                 {
