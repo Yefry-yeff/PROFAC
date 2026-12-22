@@ -360,6 +360,108 @@ class ComisionesRulesTest extends TestCase
         $this->assertSame('2026-10-10', $cierres[1]->fecha_pago_real);
     }
 
+    public function test_projection_uses_resolution_date_when_retention_closes_in_december(): void
+    {
+        DB::table('aplicacion_pagos')->insert([
+            'id' => 7051,
+            'factura_id' => 7051,
+            'estado' => 1,
+            'estado_cerrado' => 2,
+            'saldo' => 0,
+            'fecha_cierre_factura' => '2026-12-14 11:31:19',
+        ]);
+        DB::table('abonos_creditos')->insert([
+            'id' => 7051,
+            'aplicacion_pagos_id' => 7051,
+            'factura_id' => 7051,
+            'estado_abono' => 1,
+            'fecha_pago' => '2026-11-18',
+        ]);
+        DB::table('factura_retencion_seguimiento')->insert([
+            'id' => 7051,
+            'factura_id' => 7051,
+            'aplicacion_pagos_id' => 7051,
+            'estado' => 'aplicada',
+            'fecha_resolucion' => '2026-12-14 11:31:19',
+        ]);
+
+        $method = new \ReflectionMethod(ReportesComisionesGenerales::class, 'queryCierresProyeccion');
+        $cierre = $method->invoke(app(ReportesComisionesGenerales::class))->first();
+
+        $this->assertSame('2026-12-14', $cierre->fecha_pago_cierre);
+    }
+
+    public function test_projection_keeps_later_movement_date_when_retention_did_not_close(): void
+    {
+        DB::table('aplicacion_pagos')->insert([
+            'id' => 7052,
+            'factura_id' => 7052,
+            'estado' => 1,
+            'estado_cerrado' => 2,
+            'saldo' => 0,
+            'fecha_cierre_factura' => '2027-01-05 09:00:00',
+        ]);
+        DB::table('abonos_creditos')->insert([
+            'id' => 7052,
+            'aplicacion_pagos_id' => 7052,
+            'factura_id' => 7052,
+            'estado_abono' => 1,
+            'fecha_pago' => '2026-11-18',
+        ]);
+        DB::table('factura_retencion_seguimiento')->insert([
+            'id' => 7052,
+            'factura_id' => 7052,
+            'aplicacion_pagos_id' => 7052,
+            'estado' => 'aplicada',
+            'fecha_resolucion' => '2026-12-14 11:31:19',
+        ]);
+        DB::table('otros_movimientos')->insert([
+            'id' => 7052,
+            'aplicacion_pagos_id' => 7052,
+            'factura_id' => 7052,
+            'estado' => 1,
+            'tipo_movimiento' => 2,
+            'created_at' => '2027-01-05 09:00:00',
+            'updated_at' => '2027-01-05 09:00:00',
+        ]);
+
+        $method = new \ReflectionMethod(ReportesComisionesGenerales::class, 'queryCierresProyeccion');
+        $cierre = $method->invoke(app(ReportesComisionesGenerales::class))->first();
+
+        $this->assertSame('2027-01-05', $cierre->fecha_pago_cierre);
+    }
+
+    public function test_projection_does_not_reclassify_retention_resolved_before_december(): void
+    {
+        DB::table('aplicacion_pagos')->insert([
+            'id' => 7053,
+            'factura_id' => 7053,
+            'estado' => 1,
+            'estado_cerrado' => 2,
+            'saldo' => 0,
+            'fecha_cierre_factura' => '2026-11-15 10:00:00',
+        ]);
+        DB::table('abonos_creditos')->insert([
+            'id' => 7053,
+            'aplicacion_pagos_id' => 7053,
+            'factura_id' => 7053,
+            'estado_abono' => 1,
+            'fecha_pago' => '2026-10-30',
+        ]);
+        DB::table('factura_retencion_seguimiento')->insert([
+            'id' => 7053,
+            'factura_id' => 7053,
+            'aplicacion_pagos_id' => 7053,
+            'estado' => 'aplicada',
+            'fecha_resolucion' => '2026-11-15 10:00:00',
+        ]);
+
+        $method = new \ReflectionMethod(ReportesComisionesGenerales::class, 'queryCierresProyeccion');
+        $cierre = $method->invoke(app(ReportesComisionesGenerales::class))->first();
+
+        $this->assertSame('2026-10-30', $cierre->fecha_pago_cierre);
+    }
+
     public function test_projection_only_includes_closed_accounts_without_pending_balance(): void
     {
         DB::table('aplicacion_pagos')->insert([
@@ -1317,15 +1419,45 @@ class ComisionesRulesTest extends TestCase
         Schema::create('venta_has_producto', function (Blueprint $table) {
             $table->increments('id');
             $table->integer('factura_id');
+            $table->integer('cotizacion_has_producto_id')->nullable();
             $table->decimal('cantidad', 12, 4);
             $table->decimal('cantidad_s', 12, 4)->nullable();
             $table->decimal('precio_unidad', 12, 4);
+            $table->decimal('sub_total_s', 12, 4)->nullable();
             $table->string('idPrecioSeleccionado')->nullable();
             $table->decimal('precioSeleccionado', 12, 4)->nullable();
             $table->integer('precios_producto_carga_id');
             $table->integer('producto_id');
             $table->integer('seccion_id')->nullable();
             $table->integer('unidad_medida_venta_id')->nullable();
+        });
+
+        Schema::create('prefactura_auditoria', function (Blueprint $table) {
+            $table->increments('id');
+            $table->integer('factura_id');
+            $table->integer('prefactura_id');
+        });
+
+        Schema::create('prefactura', function (Blueprint $table) {
+            $table->increments('id');
+            $table->integer('cotizacion_id');
+        });
+
+        Schema::create('expo_cotizacion', function (Blueprint $table) {
+            $table->increments('id');
+            $table->integer('cotizacion_id');
+            $table->integer('expo_id');
+        });
+
+        Schema::create('expo_escala', function (Blueprint $table) {
+            $table->increments('id');
+            $table->integer('expo_id');
+            $table->integer('escala_id');
+        });
+
+        Schema::create('cotizacion_has_producto', function (Blueprint $table) {
+            $table->increments('id');
+            $table->integer('cotizacion_id');
         });
 
         Schema::create('comision_rol_config', function (Blueprint $table) {
@@ -1407,6 +1539,14 @@ class ComisionesRulesTest extends TestCase
             $table->dateTime('fecha_evento_comision')->nullable();
             $table->dateTime('fecha_comision_efectiva')->nullable();
             $table->string('origen_fecha_comision', 50)->nullable();
+        });
+
+        Schema::create('factura_retencion_seguimiento', function (Blueprint $table) {
+            $table->integer('id')->primary();
+            $table->integer('factura_id')->unique();
+            $table->integer('aplicacion_pagos_id')->nullable();
+            $table->string('estado', 20)->default('pendiente');
+            $table->dateTime('fecha_resolucion')->nullable();
         });
 
         Schema::create('abonos_creditos', function (Blueprint $table) {
