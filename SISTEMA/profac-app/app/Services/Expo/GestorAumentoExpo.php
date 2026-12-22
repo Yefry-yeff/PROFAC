@@ -8,9 +8,10 @@ use Illuminate\Validation\ValidationException;
 class GestorAumentoExpo
 {
     private const TOLERANCIA = 0.005;
+    private const PORCENTAJE_CARGO = 10;
 
     /**
-     * @param array<int, array{id:int, descuento_otorgado:float}> $facturas
+     * @param array<int, array{id:int, cargo:float}> $facturas
      */
     public function aplicar(int $expoCotizacionId, array $facturas, float $monto, int $usuarioId, array $facturasExcluidas = []): array
     {
@@ -57,7 +58,7 @@ class GestorAumentoExpo
                 ]);
             }
 
-            $comentario = "Aumento por descuento Expo no alcanzado. Oferta #{$expoCotizacionId}.";
+            $comentario = "Aumento Expo del 10% sobre el cargo CxC. Oferta #{$expoCotizacionId}.";
             $movimientoId = DB::table('otros_movimientos')->insertGetId([
                 'aplicacion_pagos_id' => $cuenta->id,
                 'factura_id' => $asignacion['factura_id'],
@@ -162,48 +163,40 @@ class GestorAumentoExpo
     }
 
     /**
-     * @param array<int, array{id:int, descuento_otorgado:float}> $facturas
+     * @param array<int, array{id:int, cargo:float}> $facturas
      * @return array<int, array{factura_id:int, monto:float}>
      */
-    public function distribuir(array $facturas, float $monto): array
+    public function distribuir(array $facturas): array
     {
-        $monto = round(max($monto, 0), 2);
-        if ($monto <= self::TOLERANCIA) {
-            return [];
-        }
-
         $facturas = array_values(array_filter(
             $facturas,
             fn (array $factura) => (int) ($factura['id'] ?? 0) > 0
-                && (float) ($factura['descuento_otorgado'] ?? 0) > self::TOLERANCIA
+                && (float) ($factura['cargo'] ?? 0) > self::TOLERANCIA
         ));
-        $totalOtorgado = array_sum(array_column($facturas, 'descuento_otorgado'));
 
-        if (!$facturas || $totalOtorgado <= self::TOLERANCIA) {
+        return array_values(array_filter(array_map(function (array $factura) {
+            $monto = round((float) $factura['cargo'] * self::PORCENTAJE_CARGO / 100, 2);
+
+            return $monto > self::TOLERANCIA ? [
+                'factura_id' => (int) $factura['id'],
+                'monto' => $monto,
+            ] : null;
+        }, $facturas)));
+    }
+
+    /**
+     * @param array<int, array{id:int, cargo:float}> $facturas
+     */
+    public function prepararDistribucion(array $facturas, float $monto, array $facturasExcluidas): array
+    {
+        $distribucion = $this->distribuir($facturas);
+        $montoCalculado = round(array_sum(array_column($distribucion, 'monto')), 2);
+        if (abs($montoCalculado - round($monto, 2)) > 0.01) {
             throw ValidationException::withMessages([
-                'aumento' => 'No hay descuentos otorgados por factura para distribuir el aumento Expo.',
+                'aumento' => 'El aumento calculado no coincide con el 10% de los cargos de las facturas.',
             ]);
         }
 
-        $restante = $monto;
-        $ultima = count($facturas) - 1;
-
-        return array_map(function (array $factura, int $indice) use ($monto, $totalOtorgado, &$restante, $ultima) {
-            $asignado = $indice === $ultima
-                ? $restante
-                : round($monto * (float) $factura['descuento_otorgado'] / $totalOtorgado, 2);
-            $restante = round($restante - $asignado, 2);
-
-            return [
-                'factura_id' => (int) $factura['id'],
-                'monto' => $asignado,
-            ];
-        }, $facturas, array_keys($facturas));
-    }
-
-    public function prepararDistribucion(array $facturas, float $monto, array $facturasExcluidas): array
-    {
-        $distribucion = $this->distribuir($facturas, $monto);
         $facturasExcluidas = array_map('intval', $facturasExcluidas);
 
         return [

@@ -888,7 +888,7 @@
                             'cotizacion_id' => (int) $primera['cotizacion_id'],
                             'cliente' => $primera['cliente'],
                             'facturas' => $facturas->values(),
-                            'descuento_otorgado' => $facturas->sum('descuento_otorgado'),
+                            'cargo' => $facturas->sum('cargo'),
                             'monto_aumento' => $facturas->sum('monto_aumento'),
                             'detalle_aumento' => $primera['detalle_aumento'],
                         ];
@@ -917,7 +917,7 @@
                         <div class="expo-close-body">
                             <div class="expo-close-warning">
                                 <i class="fa fa-exclamation-triangle mt-1"></i>
-                                <span>Al confirmar, la Expo quedará cerrada y sus ofertas ya no admitirán nuevas facturas. Solo se crearán aumentos cuando el descuento otorgado supere al ganado según el subtotal neto comprado y los escalones configurados para cada marca.</span>
+                                <span>Al confirmar, la Expo quedará cerrada y sus ofertas ya no admitirán nuevas facturas. El aumento será el 10% del cargo CxC de cada factura Expo.</span>
                             </div>
 
                             <div class="expo-close-summary">
@@ -928,7 +928,7 @@
                             </div>
 
                             @if($ofertasCierreSinAumento > 0)
-                                <div class="alert alert-success py-2 mb-2 small"><i class="fa fa-check-circle mr-1"></i>{{ $ofertasCierreSinAumento }} oferta(s) no generan aumento según el recálculo por monto general y por marca, o porque aún no recibieron descuento en una factura.</div>
+                                <div class="alert alert-success py-2 mb-2 small"><i class="fa fa-check-circle mr-1"></i>{{ $ofertasCierreSinAumento }} oferta(s) no generan aumento porque no tienen facturas Expo con cargo registrado.</div>
                             @endif
 
                             <div class="expo-close-toolbar">
@@ -941,7 +941,7 @@
 
                             <div class="table-responsive" style="border:1px solid #dfe7e3;border-radius:6px;max-height:310px;overflow:auto;">
                                 <table class="table table-hover expo-close-table">
-                                    <thead><tr><th>Flujo</th><th>Oferta</th><th>Cliente</th><th class="text-center">Facturas</th><th class="text-right">Descuento otorgado</th><th class="text-right">Aumento</th></tr></thead>
+                                    <thead><tr><th>Flujo</th><th>Oferta</th><th>Cliente</th><th class="text-center">Facturas</th><th class="text-right">Cargo CxC</th><th class="text-right">Aumento 10%</th></tr></thead>
                                     <tbody>
                                     @forelse($flujosFiltrados as $flujo)
                                         <tr>
@@ -954,7 +954,7 @@
                                             <td>#{{ $flujo['cotizacion_id'] }}</td>
                                             <td>{{ $flujo['cliente'] }}</td>
                                             <td class="text-center"><strong>{{ $flujo['facturas']->count() }}</strong></td>
-                                            <td class="text-right">L {{ number_format($flujo['descuento_otorgado'], 2) }}</td>
+                                            <td class="text-right">L {{ number_format($flujo['cargo'], 2) }}</td>
                                             <td class="text-right"><strong>L {{ number_format($flujo['monto_aumento'], 2) }}</strong></td>
                                         </tr>
                                         @if((int) $flujoDetalleCierreId === (int) $flujo['flujo_id'])
@@ -964,26 +964,24 @@
                                                     <div class="expo-close-detail">
                                                         <div class="expo-close-detail-title"><i class="fa fa-calculator"></i>Detalle consolidado del flujo #{{ $flujo['flujo_id'] }}</div>
                                                         <div class="expo-close-detail-grid">
-                                                            <div class="expo-close-detail-metric"><span>Compra acumulada</span><strong>L {{ number_format($aumento['total_facturado'], 2) }}</strong></div>
+                                                            <div class="expo-close-detail-metric"><span>Cargo en CxC</span><strong>L {{ number_format($aumento['cargo_total'], 2) }}</strong></div>
                                                             <div class="expo-close-detail-metric"><span>Total en facturas</span><strong>{{ $flujo['facturas']->count() }}</strong></div>
-                                                            <div class="expo-close-detail-metric"><span>Descuento otorgado</span><strong>L {{ number_format($aumento['descuento_otorgado_oferta'], 2) }}</strong></div>
-                                                            <div class="expo-close-detail-metric"><span>Descuento ganado</span><strong>L {{ number_format($aumento['descuento_ganado'], 2) }}</strong></div>
-                                                            <div class="expo-close-detail-metric"><span>Diferencia</span><strong>L {{ number_format($aumento['aumento_oferta'], 2) }}</strong></div>
+                                                            <div class="expo-close-detail-metric"><span>Porcentaje del cargo</span><strong>{{ number_format($aumento['porcentaje_aumento'], 0) }}%</strong></div>
+                                                            <div class="expo-close-detail-metric"><span>Extra calculado</span><strong>L {{ number_format($aumento['aumento_oferta'], 2) }}</strong></div>
                                                         </div>
 
                                                         <div class="expo-close-detail-section">
                                                             <h6>Detalle por factura</h6>
                                                             <div class="table-responsive">
                                                                 <table class="table table-bordered expo-close-breakdown-table">
-                                                                    <thead><tr><th>Excluir</th><th>Factura</th><th class="text-right">Compra</th><th class="text-right">Descuento otorgado</th><th class="text-right">Participación</th><th class="text-right">Aumento</th><th>Asesor</th></tr></thead>
+                                                                    <thead><tr><th>Excluir</th><th>Factura</th><th class="text-right">Cargo CxC</th><th class="text-right">Porcentaje</th><th class="text-right">Extra</th><th>Asesor</th></tr></thead>
                                                                     <tbody>
                                                                     @foreach($flujo['facturas'] as $factura)
                                                                         <tr class="{{ in_array((int) $factura['id'], $facturasExcluidasIds, true) ? 'excluida' : '' }}">
                                                                             <td class="text-center"><input type="checkbox" wire:model.live="facturasExcluidasCierre" value="{{ $factura['id'] }}" aria-label="Excluir factura {{ $factura['numero'] }} del aumento"></td>
                                                                             <td><strong>{{ $factura['numero'] }}</strong><br><small class="text-muted">ID {{ $factura['id'] }}</small></td>
-                                                                            <td class="text-right">L {{ number_format($factura['subtotal_bruto'], 2) }}</td>
-                                                                            <td class="text-right">L {{ number_format($factura['descuento_otorgado'], 2) }}</td>
-                                                                            <td class="text-right">{{ number_format($factura['detalle_aumento']['proporcion_factura'] * 100, 2) }}%</td>
+                                                                            <td class="text-right">L {{ number_format($factura['cargo'], 2) }}</td>
+                                                                            <td class="text-right">{{ number_format($aumento['porcentaje_aumento'], 0) }}%</td>
                                                                             <td class="text-right"><strong>L {{ number_format($factura['monto_aumento'], 2) }}</strong></td>
                                                                             <td>{{ $factura['asesor'] }}</td>
                                                                         </tr>
@@ -995,7 +993,7 @@
 
                                                         <div class="expo-close-detail-section">
                                                             @php($detallePorEscala = ($aumento['tipo_descuento'] ?? 'marca') === 'escala')
-                                                            <h6>Detalle sumado por {{ $detallePorEscala ? 'escala de precios' : 'marca' }}</h6>
+                                                            <h6>Descuentos de la oferta (informativos; no determinan el extra)</h6>
                                                             <div class="table-responsive">
                                                                 <table class="table table-bordered expo-close-breakdown-table">
                                                                     <thead><tr><th>{{ $detallePorEscala ? 'Escala' : 'Marca' }}</th><th class="text-right">Compra acumulada</th><th class="text-right">% {{ $detallePorEscala ? 'escala' : 'marca' }}</th><th class="text-right">Desc. {{ $detallePorEscala ? 'escala' : 'marca' }}</th><th class="text-right">Desc. general</th><th class="text-right">Total ganado</th><th class="text-right">Total otorgado</th></tr></thead>
@@ -1018,7 +1016,7 @@
                                                         </div>
 
                                                         <div class="expo-close-detail-formula">
-                                                            <strong>Cálculo:</strong> L {{ number_format($aumento['descuento_otorgado_oferta'], 2) }} otorgado − L {{ number_format($aumento['descuento_ganado'], 2) }} ganado por escalones = L {{ number_format($aumento['aumento_oferta'], 2) }} a recuperar. Este monto se distribuye entre las facturas según el descuento otorgado en cada una.
+                                                            <strong>Cálculo:</strong> el extra es el {{ number_format($aumento['porcentaje_aumento'], 0) }}% del cargo CxC de cada factura Expo, sin redistribuir el monto de las facturas excluidas.
                                                         </div>
                                                         <div class="expo-close-final-increase"><span>Monto final del aumento del flujo</span><strong>L {{ number_format($flujo['monto_aumento'], 2) }}</strong></div>
                                                     </div>

@@ -29,34 +29,18 @@ class LiquidacionOfertaExpo
             ]);
         }
 
-        $facturaIds = $this->facturasActivasFlujo($flujoId, $facturaAdicionalId);
-        $facturas = DB::table('factura as f')
-            ->leftJoin('users as asesor', 'asesor.id', '=', 'f.vendedor')
-            ->leftJoin('users as teleasesor', 'teleasesor.id', '=', 'f.users_id')
-            ->leftJoin('users as gestor', 'gestor.id', '=', 'f.gestor_entrega')
-            ->whereIn('f.id', $facturaIds)
-            ->where('f.estado_venta_id', 1)
-            ->orderBy('f.fecha_vencimiento')
-            ->orderBy('f.fecha_emision')
-            ->orderBy('f.id')
-            ->get([
-                'f.id', 'f.cai', 'f.fecha_emision', 'f.fecha_vencimiento', 'f.sub_total',
-                'f.sub_total_grabado', 'f.sub_total_excento', 'f.isv', 'f.total',
-                'f.cliente_id', 'f.nombre_cliente', 'asesor.name as asesor',
-                'teleasesor.name as teleasesor', 'gestor.name as gestor',
-            ]);
-
-        $detallesFacturados = DB::table('venta_has_producto as vhp')
+        $facturaIdsFlujo = $this->facturasActivasFlujo($flujoId, $facturaAdicionalId);
+        $detallesDirectos = DB::table('venta_has_producto as vhp')
             ->join('producto as p', 'p.id', '=', 'vhp.producto_id')
             ->leftJoin('precios_producto_carga as ppc', 'ppc.id', '=', 'vhp.precios_producto_carga_id')
-            ->leftJoin('cotizacion_has_producto as chp', 'chp.id', '=', 'vhp.cotizacion_has_producto_id')
-            ->whereIn('vhp.factura_id', $facturaIds)
-            ->where(function ($query) use ($cotizacionId) {
-                $query->where('chp.cotizacion_id', $cotizacionId)
-                    ->orWhereNull('vhp.cotizacion_has_producto_id');
-            })
+            ->join('cotizacion_has_producto as chp', 'chp.id', '=', 'vhp.cotizacion_has_producto_id')
+            ->whereIn('vhp.factura_id', $facturaIdsFlujo)
+            ->where('chp.cotizacion_id', $cotizacionId)
+            ->whereNotNull('vhp.cotizacion_has_producto_id')
             ->get([
                 'vhp.factura_id',
+                'vhp.producto_id',
+                'vhp.lote',
                 'vhp.cotizacion_has_producto_id as linea_id',
                 'vhp.cantidad_s',
                 'vhp.precio_unidad as precio_facturado',
@@ -67,6 +51,63 @@ class LiquidacionOfertaExpo
                 'chp.precio_unidad as precio_ofertado',
                 'chp.monto_descProducto as descuento_linea_oferta',
             ]);
+        $detallesPrefactura = DB::table('venta_has_producto as vhp')
+            ->join('prefactura_auditoria as pa', 'pa.factura_id', '=', 'vhp.factura_id')
+            ->join('prefactura as pf', 'pf.id', '=', 'pa.prefactura_id')
+            ->join('prefactura_has_producto as php', function ($join) {
+                $join->on('php.prefactura_id', '=', 'pf.id')
+                    ->on('php.producto_id', '=', 'vhp.producto_id')
+                    ->on('php.indice', '=', 'vhp.indice');
+            })
+            ->join('cotizacion_has_producto as chp', 'chp.id', '=', 'php.cotizacion_has_producto_id')
+            ->join('producto as p', 'p.id', '=', 'vhp.producto_id')
+            ->leftJoin('precios_producto_carga as ppc', 'ppc.id', '=', 'vhp.precios_producto_carga_id')
+            ->whereIn('vhp.factura_id', $facturaIdsFlujo)
+            ->where('pf.cotizacion_id', $cotizacionId)
+            ->where('chp.cotizacion_id', $cotizacionId)
+            ->whereNull('vhp.cotizacion_has_producto_id')
+            ->get([
+                'vhp.factura_id',
+                'vhp.producto_id',
+                'vhp.lote',
+                'php.cotizacion_has_producto_id as linea_id',
+                'vhp.cantidad_s',
+                'vhp.precio_unidad as precio_facturado',
+                'vhp.sub_total_s as subtotal_neto_facturado',
+                'p.marca_id as marca_producto_id',
+                'ppc.categoria_precios_id as escala_producto_id',
+                'chp.cantidad as cantidad_ofertada',
+                'chp.precio_unidad as precio_ofertado',
+                'chp.monto_descProducto as descuento_linea_oferta',
+            ]);
+        $detallesFacturados = $detallesDirectos
+            ->merge($detallesPrefactura)
+            ->unique(fn ($detalle) => $detalle->factura_id . ':' . $detalle->producto_id . ':' . $detalle->lote)
+            ->values();
+        $facturaIds = $detallesFacturados->pluck('factura_id')->map(fn ($id) => (int) $id)->unique()->values()->all();
+        $facturas = DB::table('factura as f')
+            ->join('aplicacion_pagos as ap', 'ap.factura_id', '=', 'f.id')
+            ->leftJoin('users as asesor', 'asesor.id', '=', 'f.vendedor')
+            ->leftJoin('users as teleasesor', 'teleasesor.id', '=', 'f.users_id')
+            ->leftJoin('users as gestor', 'gestor.id', '=', 'f.gestor_entrega')
+            ->whereIn('f.id', $facturaIds)
+            ->where('f.estado_venta_id', 1)
+            ->where('ap.estado', 1)
+            ->orderBy('f.fecha_vencimiento')
+            ->orderBy('f.fecha_emision')
+            ->orderBy('f.id')
+            ->get([
+                'f.id', 'f.cai', 'f.fecha_emision', 'f.fecha_vencimiento', 'f.sub_total',
+                'f.sub_total_grabado', 'f.sub_total_excento', 'f.isv', 'f.total',
+                'ap.total_factura_cargo as cargo',
+                'f.cliente_id', 'f.nombre_cliente', 'asesor.name as asesor',
+                'teleasesor.name as teleasesor', 'gestor.name as gestor',
+            ]);
+        if ($facturas->count() !== count($facturaIds)) {
+            throw ValidationException::withMessages([
+                'factura' => 'Una factura Expo facturada no tiene una cuenta por cobrar activa.',
+            ]);
+        }
         $subtotalesBrutos = $detallesFacturados
             ->groupBy('factura_id')
             ->map(fn($detalles) => (float) $detalles->sum(
@@ -102,7 +143,14 @@ class LiquidacionOfertaExpo
         $descuentoOtorgado = round($descuentoOtorgado, 2);
         $calculo = $this->calculador->calcular($lineasCalculo, $reglas);
         $descuentoGanado = (float) $calculo['descuento_ganado'];
-        $aumento = round(max($descuentoOtorgado - $descuentoGanado, 0), 2);
+        $distribucionAumento = collect($this->gestorAumento->distribuir(
+            $facturas->map(fn ($factura) => [
+                'id' => (int) $factura->id,
+                'cargo' => (float) $factura->cargo,
+            ])->all()
+        ))->keyBy('factura_id');
+        $aumento = round((float) $distribucionAumento->sum('monto'), 2);
+        $cargoTotal = round((float) $facturas->sum('cargo'), 2);
 
         $descuentosMarca = [];
         $porcentajesGrupo = $usaEscalas ? ($calculo['porcentajes_escala'] ?? []) : $calculo['porcentajes_marca'];
@@ -147,6 +195,8 @@ class LiquidacionOfertaExpo
                 'id' => (int) $factura->id,
                 'numero' => $factura->cai,
                 'fecha' => $factura->fecha_emision,
+                'cargo' => round((float) $factura->cargo, 2),
+                'monto_aumento' => (float) ($distribucionAumento->get((int) $factura->id)['monto'] ?? 0),
                 'subtotal_bruto' => round((float) ($subtotalesBrutos[$factura->id] ?? 0), 2),
                 'total' => round((float) $factura->total, 2),
                 'descuento_otorgado' => round((float) ($descuentosOtorgadosFactura[$factura->id] ?? 0), 2),
@@ -156,6 +206,8 @@ class LiquidacionOfertaExpo
                 'gestor' => $factura->gestor ?: 'Sin asignar',
             ])->values()->all(),
             'total_facturado' => $totalFacturado,
+            'cargo_total' => $cargoTotal,
+            'porcentaje_aumento' => 10,
             'base_general' => round($totalFacturado - (float) $calculo['descuento_marca'], 2),
             'porcentaje_descuento' => (float) $calculo['porcentaje_general'],
             'descuento_general' => (float) $calculo['descuento_general'],

@@ -633,10 +633,7 @@ class Expo extends Component
             }
 
             $facturas = collect($resumen['facturas'])->keyBy('id');
-            $distribucion = app(GestorAumentoExpo::class)->distribuir(
-                $resumen['facturas'],
-                (float) $resumen['aumento_calculado']
-            );
+            $distribucion = app(GestorAumentoExpo::class)->distribuir($resumen['facturas']);
             foreach ($distribucion as $asignacion) {
                 $factura = $facturas->get($asignacion['factura_id']);
                 if (!$factura || (float) $asignacion['monto'] <= 0.005) {
@@ -649,6 +646,8 @@ class Expo extends Component
                     'monto_aumento' => (float) $asignacion['monto'],
                     'detalle_aumento' => [
                         'total_facturado' => (float) $resumen['total_facturado'],
+                        'cargo_total' => (float) $resumen['cargo_total'],
+                        'porcentaje_aumento' => (float) $resumen['porcentaje_aumento'],
                         'base_general' => (float) $resumen['base_general'],
                         'porcentaje_general' => (float) $resumen['porcentaje_descuento'],
                         'descuento_general' => (float) $resumen['descuento_general'],
@@ -660,9 +659,7 @@ class Expo extends Component
                         'descuento_ganado' => (float) $resumen['descuento_ganado'],
                         'aumento_oferta' => (float) $resumen['aumento_calculado'],
                         'descuento_otorgado_factura' => (float) $factura['descuento_otorgado'],
-                        'proporcion_factura' => (float) $resumen['descuento_otorgado'] > 0
-                            ? (float) $factura['descuento_otorgado'] / (float) $resumen['descuento_otorgado']
-                            : 0,
+                        'cargo_factura' => (float) $factura['cargo'],
                     ],
                 ]);
             }

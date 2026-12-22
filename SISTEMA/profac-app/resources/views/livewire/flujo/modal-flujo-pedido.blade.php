@@ -2626,12 +2626,9 @@
                     </div>
                     <div style="padding:10px 12px; font-size:11px; color:#455a64;">
                         <div style="display:flex; flex-wrap:wrap; gap:18px; margin-bottom:8px;">
-                            <span>Subtotal facturado: <strong>L {{ number_format($liq['total_facturado'] ?? 0, 2) }}</strong></span>
-                            <span>Descuento por marca: <strong>L {{ number_format($liq['descuento_marca_total'] ?? 0, 2) }}</strong></span>
-                            <span>Descuento general: <strong>{{ number_format($liq['porcentaje_descuento'] ?? 0, 2) }}% · L {{ number_format($liq['descuento_general'] ?? 0, 2) }}</strong></span>
-                            <span>Descuento otorgado: <strong>L {{ number_format($liq['descuento_otorgado'] ?? 0, 2) }}</strong></span>
-                            <span>Descuento ganado: <strong>L {{ number_format($liq['descuento_ganado'] ?? 0, 2) }}</strong></span>
-                            <span>Aumento: <strong style="color:#0d47a1;">L {{ number_format($liq['aumento_calculado'] ?? 0, 2) }}</strong></span>
+                            <span>Cargo CxC: <strong>L {{ number_format($liq['cargo_total'] ?? 0, 2) }}</strong></span>
+                            <span>Porcentaje del cargo: <strong>{{ number_format($liq['porcentaje_aumento'] ?? 10, 0) }}%</strong></span>
+                            <span>Extra: <strong style="color:#0d47a1;">L {{ number_format($liq['aumento_calculado'] ?? 0, 2) }}</strong></span>
                         </div>
                         @if(!empty($liq['descuentos_marca']))
                         <div class="table-responsive">
@@ -3104,8 +3101,8 @@
             cancelButtonText: 'Más tarde',
             showLoaderOnConfirm: true,
             allowOutsideClick: function() { return !Swal.isLoading(); },
-            html: '<p style="font-size:13px">El aumento se registrará como otro movimiento en las facturas de este flujo.</p>'
-                + '<div style="display:flex;justify-content:space-around;margin:12px 0"><span>Otorgado<br><strong>' + moneda(resumen.descuento_otorgado) + '</strong></span><span>Ganado<br><strong>' + moneda(resumen.descuento_ganado) + '</strong></span><span>Aumento<br><strong>' + moneda(resumen.aumento_calculado) + '</strong></span></div>',
+            html: '<p style="font-size:13px">El aumento será el 10% del cargo CxC de cada factura Expo y se registrará como otro movimiento.</p>'
+                + '<div style="display:flex;justify-content:space-around;margin:12px 0"><span>Cargo CxC<br><strong>' + moneda(resumen.cargo_total) + '</strong></span><span>Porcentaje<br><strong>' + Number(resumen.porcentaje_aumento || 10) + '%</strong></span><span>Extra<br><strong>' + moneda(resumen.aumento_calculado) + '</strong></span></div>',
             preConfirm: function() {
                 return axios.post('/expo/liquidacion/confirmar', {
                     cotizacion_id: resumen.cotizacion_id,
