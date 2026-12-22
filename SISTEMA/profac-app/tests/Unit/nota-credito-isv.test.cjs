@@ -58,6 +58,7 @@ function producto(id, precio, cantidad, impuesto, tasaActual = 0) {
         factura_id: 30216, producto_id: id, producto: 'Producto ' + id,
         bodegaId: 1, nombreBodega: 'Bodega', segmentoId: 1, segmento: 'Segmento',
         seccionId: 1, seccion: 'Sección', precio_unidad: precio, cantidad,
+        cantidadOriginal: cantidad,
         unidad_medida: 'Unidad', idUnidadVenta: 1, unidad_venta: 1,
         sub_total: precio * cantidad, porc_descuento: 0,
         porcentajeISV: tasaActual, isVenta: impuesto
@@ -92,6 +93,30 @@ test('devolución parcial prorratea el ISV facturado y permite eliminar la líne
     contexto.eliminarFila(1, Number(elemento('subTotal1').value), Number(elemento('isv1').value), Number(elemento('total1').value));
     assert.equal(Number(elemento('isvGeneralCredito').value).toFixed(2), '0.00');
     assert.equal(Number(elemento('totalGeneralCredito').value).toFixed(2), '0.00');
+});
+
+test('la devolución usa el subtotal e ISV históricos de la factura', () => {
+    const linea = producto(9119, 398.50, 30, 1075.95);
+    linea.sub_total = 7173;
+    const { contexto, elemento } = pantalla();
+    contexto.cargarProductoEnFormulario(linea, false);
+    elemento('cantidad').value = '30';
+
+    assert.equal(contexto.agregarProductoLista({ cerrarModal: false }), true);
+    assert.equal(Number(elemento('subTotal1').value).toFixed(2), '7173.00');
+    assert.equal(Number(elemento('isv1').value).toFixed(2), '1075.95');
+    assert.equal(Number(elemento('total1').value).toFixed(2), '8248.95');
+
+    const parcial = producto(9119, 398.50, 30, 1075.95);
+    parcial.sub_total = 7173;
+    const parcialPantalla = pantalla();
+    parcialPantalla.contexto.cargarProductoEnFormulario(parcial, false);
+    parcialPantalla.elemento('cantidad').value = '10';
+
+    assert.equal(parcialPantalla.contexto.agregarProductoLista({ cerrarModal: false }), true);
+    assert.equal(Number(parcialPantalla.elemento('subTotal1').value).toFixed(2), '2391.00');
+    assert.equal(Number(parcialPantalla.elemento('isv1').value).toFixed(2), '358.65');
+    assert.equal(Number(parcialPantalla.elemento('total1').value).toFixed(2), '2749.65');
 });
 
 test('rechaza una línea con impuesto facturado y subtotal inválido', () => {
