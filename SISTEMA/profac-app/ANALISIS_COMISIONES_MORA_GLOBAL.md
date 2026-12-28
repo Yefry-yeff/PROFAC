@@ -4013,3 +4013,82 @@ Estado de referencia antes de reemplazar la base local: las migraciones 000001 a
 figuran aplicadas en `profac_app`. La migración 000014 normalizó el preliminar activo de
 Erling Peralta para noviembre de 2026 como versión 1.
 
+### 28/12/2026 - Corrección de acceso a Proyección en `profac_app`
+
+Esta revisión reemplaza el estado de migraciones descrito en la referencia anterior cuando
+se trabaje con la copia local actual. No asumir que el historial de migraciones continúa
+sincronizado después de restaurar o importar una base de datos.
+
+#### Causa del error 403
+
+La aplicación local estaba conectada mediante `.env` a:
+
+```text
+DB_DATABASE=profac_app
+```
+
+En esa base:
+
+- existía y estaba activo el submenú padre `comisiones/general`;
+- el rol `1` era `Administrador` y tenía acceso al submenú padre;
+- no existía ninguna de las opciones hijas `comisiones/general/opcion/*`;
+- no había permisos `rol_submenu` para esas opciones;
+- la migración `2026_12_08_000010_separate_comision_workflow_permissions` figuraba
+  pendiente;
+- la tabla `comision_proyeccion_cierre`, las cuatro columnas de solicitud de reapertura
+  y su llave foránea ya existían, aunque la migración que las registra no figuraba en
+  `migrations`.
+
+La pantalla exige `ver-proyecciones` en el servidor y el botón Generar Proyección exige
+`simular-proyeccion`. Por eso contar únicamente con el permiso del submenú padre no evitaba
+el 403.
+
+#### Corrección realizada
+
+1. Se confirmó el estado real de `profac_app` y se inspeccionó la estructura antes de tocarla.
+2. Se creó un respaldo SQL completo de `profac_app` fuera del repositorio, antes de modificar
+   la base.
+3. Se hizo idempotente la parte estructural de la migración `000010`: comprueba cada columna
+   y la llave foránea antes de intentar crearlas. Así puede completar una base cuyo esquema
+   existe, pero cuyo historial de migraciones está incompleto.
+4. Se aplicó únicamente la migración requerida:
+
+   ```text
+   php artisan migrate --path=database/migrations/2026_12_08_000010_separate_comision_workflow_permissions.php --force
+   ```
+
+   No se ejecutó `php artisan migrate` general ni se aplicaron automáticamente las demás
+   migraciones pendientes.
+5. La migración creó las ocho opciones que administra y asignó cada una al rol Administrador
+   (`rol_id = 1`), incluido `ver-proyecciones` y `simular-proyeccion`.
+6. La migración quedó registrada como ejecutada en `profac_app`, lote 4.
+
+#### Validación posterior
+
+- Los 20 usuarios actuales con el rol Administrador muestran el submenú `comisiones/general`.
+- Los 20 tienen efectivos los permisos de ver y generar Proyección.
+- El componente de la pantalla renderiza correctamente para el usuario Administrador.
+- La prueba se realizó contra `profac_app`, no contra `profac_app_desarrollo`.
+
+#### Procedimiento para volver a subir esta base
+
+1. Exportar ahora la base local corregida `profac_app`; no reutilizar un respaldo anterior a
+   esta corrección ni exportar accidentalmente `profac_app_desarrollo`.
+2. Importar el respaldo en la base destinada a pruebas y confirmar que el Laravel remoto
+   apunta a esa base en su propio `.env`.
+3. Después de cambiar `.env` o restaurar una base, limpiar la configuración cacheada del
+   Laravel remoto con `php artisan config:clear` y volver a generar la caché si el servidor
+   usa `config:cache`.
+4. En el servidor, verificar que exista `comisiones/general/opcion/ver-proyecciones`, que
+   esté asignada a `rol_id = 1` y que el usuario autenticado tenga el rol Administrador.
+5. Confirmar con `php artisan migrate:status --path=database/migrations/2026_12_08_000010_separate_comision_workflow_permissions.php`.
+   Si la base restaurada tiene las opciones pero no registra la migración, ejecutar únicamente
+   ese `--path`; la migración ahora comprueba columnas y llave foránea antes de crearlas.
+6. No ejecutar migraciones generales sobre esta copia. Las migraciones antiguas pendientes
+   deben revisarse individualmente contra el esquema antes de aplicarse.
+
+Nota de validación: `--pretend` no representa correctamente las consultas de introspección
+`Schema::hasColumn()` de esta migración y puede mostrar `ALTER TABLE` aunque las columnas ya
+existan. Antes de aplicarla sobre una copia con historial incompleto, consultar el esquema
+real; no usar la salida de `--pretend` como única prueba de que esas columnas faltan.
+
