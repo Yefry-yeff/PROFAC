@@ -4092,3 +4092,42 @@ Nota de validación: `--pretend` no representa correctamente las consultas de in
 existan. Antes de aplicarla sobre una copia con historial incompleto, consultar el esquema
 real; no usar la salida de `--pretend` como única prueba de que esas columnas faltan.
 
+#### 28/12/2026 - Fechas efectivas de comisión faltantes en `profac_app`
+
+Después de corregir los permisos, la pantalla aún devolvía un error SQL al generar la
+proyección:
+
+```text
+Unknown column 'ap.fecha_comision_efectiva' in 'field list'
+```
+
+La causa era una diferencia de esquema en la misma base local `profac_app`: faltaban las
+columnas `fecha_evento_comision`, `fecha_comision_efectiva` y `origen_fecha_comision`, y la
+migración
+`2026_12_02_000001_add_effective_commission_dates_to_aplicacion_pagos` figuraba pendiente.
+La consulta de Proyecciones utiliza esas fechas para asignar correctamente las comisiones a
+su período efectivo.
+
+Antes de modificar la base se generó otro respaldo SQL completo de `profac_app`. Se simuló y
+aplicó únicamente esta migración:
+
+```text
+php artisan migrate --path=database/migrations/2026_12_02_000001_add_effective_commission_dates_to_aplicacion_pagos.php --force
+```
+
+No se ejecutaron migraciones generales ni se modificaron las fórmulas de comisión.
+
+Verificación posterior sobre la base real `profac_app`:
+
+- las tres columnas existen;
+- existe el índice `idx_ap_fecha_comision_efectiva`;
+- la migración figura ejecutada;
+- la proyección del 01/11/2026 al 30/11/2026 respondió HTTP 200;
+- resultado: 5,154 filas incluidas y 537 excluidas.
+
+Al exportar una copia para el servidor de pruebas, usar el respaldo actualizado de `profac_app`
+posterior a ambas correcciones. La copia debe incluir las opciones de permisos y la asignación
+al rol Administrador, la fila de la migración `000010`, las tres columnas de fechas efectivas,
+el índice y la fila de `2026_12_02_000001` en `migrations`. No subir una exportación anterior a
+estas dos reparaciones.
+
