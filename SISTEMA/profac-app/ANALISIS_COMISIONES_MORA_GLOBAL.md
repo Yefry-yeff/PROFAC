@@ -4131,3 +4131,42 @@ al rol Administrador, la fila de la migración `000010`, las tres columnas de fe
 el índice y la fila de `2026_12_02_000001` en `migrations`. No subir una exportación anterior a
 estas dos reparaciones.
 
+#### Script de aplicación directa en servidor
+
+Después de subir al servidor las versiones actuales de ambas migraciones, respaldar la base y
+ejecutar desde la raíz del proyecto. El control inicial cancela la operación si Laravel no está
+conectado a `profac_app`.
+
+```bash
+set -e
+
+php artisan config:clear
+
+php artisan tinker --execute='
+if (DB::connection()->getDatabaseName() !== "profac_app") {
+    throw new RuntimeException("Base inesperada; se cancela la operación.");
+}
+echo "Base verificada: profac_app" . PHP_EOL;
+'
+
+php artisan migrate \
+  --path=database/migrations/2026_12_02_000001_add_effective_commission_dates_to_aplicacion_pagos.php \
+  --force
+
+php artisan migrate \
+  --path=database/migrations/2026_12_08_000010_separate_comision_workflow_permissions.php \
+  --force
+
+php artisan migrate:status \
+  --path=database/migrations/2026_12_02_000001_add_effective_commission_dates_to_aplicacion_pagos.php
+
+php artisan migrate:status \
+  --path=database/migrations/2026_12_08_000010_separate_comision_workflow_permissions.php
+```
+
+Ambas migraciones son idempotentes para columnas, índice y llave foránea existentes. No ejecutar
+`php artisan migrate` sin `--path`: el estado histórico de esta base puede mostrar otras
+migraciones pendientes que no forman parte de esta corrección. Si la verificación muestra que
+una migración ya figura `Ran` pero faltan sus objetos o permisos, detenerse y comparar el esquema
+antes de alterar manualmente la tabla `migrations`.
+
