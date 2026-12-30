@@ -4170,3 +4170,298 @@ migraciones pendientes que no forman parte de esta corrección. Si la verificaci
 una migración ya figura `Ran` pero faltan sus objetos o permisos, detenerse y comparar el esquema
 antes de alterar manualmente la tabla `migrations`.
 
+### 30/12/2026 - Correcciones funcionales de mora, cierre y Nómina Proyectada
+
+Esta sesión se concentró en comprobar el comportamiento real de la mora global dentro de
+Proyecciones, corregir el alcance de las decisiones históricas, sincronizar la Nómina
+Proyectada con el resultado oficial y hacer más claro el estado del proceso para el usuario.
+
+#### Diferencia entre exclusión y decisión histórica
+
+Se confirmó que son mecanismos diferentes:
+
+- Una **exclusión** retira una factura o cliente del monto autorizable según su alcance y
+  vigencia.
+- La decisión **Aplicar / No aplicar mora histórica** determina si la cartera emitida antes
+  del corte histórico se incorpora a la penalización del mes consultado.
+- Seleccionar **No aplicar** no elimina facturas ni crea una exclusión. Por eso no debe aparecer
+  en la lista de exclusiones.
+- La mora corriente no depende de la decisión sobre la cartera histórica.
+
+La interfaz fue ajustada para distinguir ambos conceptos. En la subpestaña Exclusiones ahora
+se muestra también un panel informativo de la decisión histórica con:
+
+- decisión aplicada;
+- versión;
+- mora histórica potencial;
+- mora histórica aplicada;
+- mora corriente aplicada;
+- usuario;
+- fecha;
+- motivo.
+
+#### Alcance mensual de la decisión histórica
+
+Se detectó que la consulta de la decisión utilizaba únicamente la fecha de corte histórico.
+Esto provocaba que una decisión registrada para noviembre pudiera reutilizarse al consultar
+diciembre.
+
+Se corrigió el comportamiento para que la decisión sea propia de cada mes de cálculo:
+
+```text
+mes de noviembre + No aplicar = no se cobra la histórica en noviembre
+mes de diciembre = requiere su propia decisión
+```
+
+La decisión de noviembre no elimina definitivamente la cartera ni impide que vuelva a
+evaluarse en diciembre. Las versiones continúan siendo auditables por corte histórico, sin
+alterar el esquema ni el índice existente.
+
+Los cambios principales se realizaron en:
+
+- `app/Services/Comisiones/GestorDecisionMoraHistorica.php`;
+- `app/Services/Comisiones/ConsolidadorProyeccionMora.php`;
+- `app/Livewire/Comisiones/Escalado/ReportesComisionesGenerales.php`.
+
+Se añadieron pruebas que confirman que una decisión de noviembre no satisface la decisión
+requerida para diciembre.
+
+#### Explicación de la diferencia entre noviembre y diciembre
+
+La diferencia de penalización no correspondía a una duplicación. Se verificó con datos reales
+que la fecha de corte de diciembre alcanzaba muchas más facturas vencidas.
+
+Para Erling se comprobó:
+
+```text
+Noviembre:
+  Facturas consideradas:       8
+  Saldo vencido:               L 32,550.65
+  Penalización potencial:      L    325.50
+
+Diciembre:
+  Facturas consideradas:      50
+  Saldo vencido:               L 756,064.89
+  Penalización potencial:      L   7,560.65
+```
+
+De las 50 facturas de diciembre:
+
+- 8 continuaban desde noviembre;
+- 35 habían sido emitidas antes de diciembre, pero vencieron durante diciembre, generando
+  L 6,523.38 de penalización;
+- 7 fueron emitidas y vencieron en diciembre, generando L 711.77.
+
+También se confirmó que las líneas identificadas como Retención Mora y la penalización global
+no estaban cobrando dos veces las mismas facturas: correspondían a conjuntos y conceptos
+diferentes.
+
+#### Interpretación de la mora de Sulay en diciembre
+
+Para Sulay se verificaron 47 facturas de 25 clientes, con el siguiente resultado:
+
+```text
+Saldo vencido:                 L 727,230.99
+Penalización autorizable:      L   7,272.34
+Mora histórica:
+  46 facturas                  L   7,260.68
+Mora corriente:
+   1 factura                   L      11.66
+Exclusiones:                   L       0.00
+```
+
+Los conceptos se interpretan así:
+
+- **Mora histórica potencial:** penalización calculada sobre toda la cartera histórica antes
+  de decidir si se incorpora.
+- **Mora histórica aplicada:** parte de la histórica que efectivamente se autoriza para el mes.
+- **Mora corriente aplicada:** penalización correspondiente a cartera corriente; no depende de
+  la decisión histórica.
+- **Penalización autorizable:** suma que puede consolidarse después de decisiones y exclusiones.
+
+La pantalla ahora conserva visible el valor potencial, aunque la comisión preliminar permanezca
+pendiente hasta que se tome la decisión del mes.
+
+#### Deuda pendiente y momento en que se oficializa
+
+Para Sulay en noviembre se comprobó una versión preliminar con:
+
+```text
+Comisión base:                 L 3,172.41
+Penalización aplicada:         L 5,654.14
+Comisión final:                L     0.00
+Saldo pendiente:               L 2,481.73
+```
+
+La deuda no se registra como movimiento oficial al guardar solamente un preliminar. Se
+oficializa al cerrar el período. El preliminar funciona como una simulación congelada para
+revisión, mientras que el cierre crea el efecto definitivo en la cuenta corriente del asesor.
+
+La fórmula consolidada quedó documentada y aplicada así:
+
+```text
+penalización nueva =
+    mora histórica autorizada
+  + mora corriente
+  + mora sin clasificar
+
+total por descontar =
+    deuda anterior
+  + penalización nueva después de créditos
+
+descuento aplicado = mínimo(comisión base, total por descontar)
+comisión final      = comisión base - descuento aplicado
+deuda siguiente     = total por descontar - descuento aplicado
+```
+
+#### Corrección de permisos del flujo oficial
+
+El usuario Yefry Ortiz podía crear preliminares, pero inicialmente no tenía permisos para
+revisar ni cerrar. Además, en la base existían solamente 8 de las 14 opciones del flujo de
+Proyecciones.
+
+Se crearon idempotentemente las seis opciones faltantes:
+
+- revisar;
+- autorizar;
+- cerrar;
+- pagar;
+- reabrir;
+- ajustar.
+
+Las 14 opciones del módulo quedaron asignadas:
+
+- directamente a Yefry Ortiz, usuario ID 2;
+- al rol Administrador, rol ID 1.
+
+De esta forma, cualquier usuario que tenga el rol Administrador recibe el conjunto completo de
+permisos del flujo. Se verificó en la base que las 14 comprobaciones de permiso fueran
+verdaderas.
+
+#### Sincronización de la Nómina Proyectada con la comisión oficial
+
+La exportación mostraba inicialmente la comisión base completa, aun cuando la mora consumía
+toda la comisión y el resultado oficial era L 0.00.
+
+Se integró el mismo consolidado de mora utilizado por el cierre. La Nómina Proyectada ahora
+incluye:
+
+- deuda anterior;
+- mora histórica aplicada;
+- mora corriente aplicada;
+- total de deuda y mora;
+- deducción utilizada contra la comisión;
+- comisión después de mora;
+- total a pagar;
+- saldo de mora que continúa al siguiente mes.
+
+En la pantalla también se añadió la línea **Deducción por mora global** debajo de la comisión
+base, para explicar visualmente cómo se obtiene la comisión final.
+
+Por solicitud del usuario, el valor **Saldo a trasladar** fue retirado de la tarjeta Resumen.
+Esto no elimina la deuda ni modifica el cálculo; únicamente evita mostrar ese concepto en esa
+tarjeta.
+
+#### Uso del snapshot oficial en períodos ya gestionados
+
+Se encontró un caso importante al volver a consultar un período cerrado: si se recalculaba con
+los saldos actuales, la deuda creada por ese mismo cierre podía aparecer como deuda anterior y
+duplicar visualmente el importe.
+
+Para impedirlo, la exportación ahora utiliza el snapshot activo de
+`comision_proyeccion_asesor_resumen` cuando el período ya tiene una versión preliminar o
+cerrada. Así, la Nómina Proyectada reproduce los montos oficiales congelados y no vuelve a
+consolidar contra movimientos posteriores.
+
+La Nómina real de Sulay para noviembre quedó verificada con:
+
+```text
+Comisión base:                 L 3,172.4106
+Deuda anterior:                L     0.00
+Mora histórica aplicada:       L 5,654.14
+Deducción contra comisión:     L 3,172.4106
+Comisión a pagar:              L     0.00
+Saldo pendiente siguiente:     L 2,481.73
+```
+
+#### Estados visibles de la proyección
+
+Se añadieron indicadores de estado en Resumen y Exclusiones:
+
+- **SIN GESTIONAR:** no existe una versión oficial para el período;
+- **PRELIMINAR GUARDADA:** existe una versión activa en estado preliminar;
+- **CERRADA:** el período fue cerrado y todavía no registra pago;
+- **PAGADA:** el cierre tiene fecha de pago.
+
+El propósito es que el usuario pueda identificar inmediatamente si está observando un cálculo
+sin guardar, un preliminar, un cierre oficial o una comisión ya pagada.
+
+#### Estado y auditoría en el archivo Excel
+
+La Nómina Proyectada incorpora el estado oficial existente al momento de la descarga, el
+usuario que realizó la descarga y la fecha y hora. La presentación final quedó simplificada a
+una sola línea:
+
+```text
+ESTADO: CERRADA | DESCARGADA POR: Yefry Ortiz | FECHA: 30/12/2026 11:32
+```
+
+La hoja Excel queda protegida para impedir cambios accidentales en el estado y en los montos
+oficiales. Solamente la celda manual de retención en la fuente permanece desbloqueada para
+edición.
+
+Los cambios de la exportación se implementaron principalmente en:
+
+- `app/Exports/Comisiones/ProyeccionNominaSheet.php`;
+- `app/Livewire/Comisiones/Escalado/ReportesComisionesGenerales.php`.
+
+#### Cambios de interfaz
+
+Se modificaron:
+
+- `resources/views/livewire/comisiones/escalado/reportes-comisiones-generales.blade.php`;
+- `public/js/js_proyecto/comisiones/Escalado/reportesComisionesGenerales.js`.
+
+Los cambios incluyen:
+
+- etiquetas más claras para mora potencial y aplicada;
+- desglose de mora histórica y corriente;
+- panel de decisión histórica en Exclusiones;
+- banners de estado oficial;
+- estado visible también en Resumen;
+- deducción por mora global debajo de la comisión base;
+- envío de los valores consolidados al exportador de Excel.
+
+#### Pruebas y verificaciones realizadas
+
+Se actualizaron o añadieron pruebas en:
+
+- `tests/Feature/Comisiones/DecisionMoraHistoricaTest.php`;
+- `tests/Feature/Comisiones/ConsolidadorProyeccionMoraTest.php`;
+- `tests/Feature/Comisiones/ProyeccionesWorkflowViewTest.php`;
+- `tests/Unit/ProyeccionNominaSheetTest.php`.
+
+Se verificó:
+
+- que una decisión histórica solo sea válida para su mes;
+- que noviembre no satisfaga la decisión requerida en diciembre;
+- que los estados y detalles de decisión aparezcan en la interfaz;
+- que la exportación use los montos oficiales después de mora;
+- que el Excel contenga estado, descargador y fecha en una sola fila;
+- que la hoja permanezca protegida;
+- que la retención en la fuente continúe editable;
+- que el archivo real de Sulay reproduzca la comisión final L 0.00 y el saldo pendiente
+  L 2,481.73.
+
+La validación final de `ProyeccionNominaSheetTest` terminó correctamente con:
+
+```text
+2 pruebas aprobadas
+66 aserciones
+```
+
+También se validó la sintaxis PHP del exportador y la sintaxis JavaScript de los cambios de
+interfaz. Las pruebas que requieren base de datos se ejecutaron únicamente sobre
+`profac_app_testing` o bases temporales protegidas, nunca sobre la copia operativa
+`profac_app`.
+

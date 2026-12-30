@@ -24,10 +24,10 @@ class ConsolidadorProyeccionMora
             $moraConExclusiones,
             'parametros.fecha_corte_historico'
         );
-        $decisionHistorica = ModelComisionMoraHistoricaDecision::query()
-            ->whereDate('fecha_corte_historico', $corteHistorico)
-            ->orderByDesc('version')
-            ->first();
+        $decisionHistorica = app(GestorDecisionMoraHistorica::class)->vigente(
+            $periodo,
+            $corteHistorico
+        );
         $historicas = collect($moraConExclusiones['detalle'])
             ->where('cartera', 'historica');
 

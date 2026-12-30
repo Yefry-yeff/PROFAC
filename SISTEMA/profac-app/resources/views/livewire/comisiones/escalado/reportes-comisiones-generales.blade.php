@@ -816,17 +816,24 @@ table.dataTable tbody td { font-size: 13px; vertical-align: middle; }
             </div>
 
             <div id="proyWorkflowSummary" style="display:none;">
+                <div id="proyEstadoComisionResumen" class="alert alert-secondary mb-3">
+                    <strong>ESTADO: SIN GESTIONAR.</strong> Esta simulación todavía no se ha guardado como comisión preliminar.
+                </div>
                 <div class="row">
                     <div class="col-md-3 mb-3">
                         <div style="background:#fff;border:1px solid #bfdbfe;border-radius:10px;padding:16px;height:100%;">
                             <div class="filter-label">Comisión base proyectada</div>
                             <strong id="proyFlujoComisionBase" style="font-size:20px;color:#1d4ed8;">L. 0.00</strong>
+                            <small class="text-muted d-block">
+                                Deducción por mora global: <strong id="proyFlujoDescuentoMora">Pendiente</strong>
+                            </small>
                         </div>
                     </div>
                     <div class="col-md-3 mb-3">
                         <div style="background:#fff;border:1px solid #fecaca;border-radius:10px;padding:16px;height:100%;">
-                            <div class="filter-label">Mora potencial autorizable</div>
+                            <div class="filter-label">Penalización potencial este corte</div>
                             <strong id="proyFlujoMora" style="font-size:20px;color:#dc2626;">L. 0.00</strong>
+                            <small class="text-muted d-block">Antes de la decisión sobre la cartera histórica.</small>
                         </div>
                     </div>
                     <div class="col-md-3 mb-3">
@@ -1051,8 +1058,47 @@ table.dataTable tbody td { font-size: 13px; vertical-align: middle; }
                 </div>
 
                 <div class="tab-pane fade" id="proy-sub-exclusiones" role="tabpanel">
+                    <div id="proyEstadoComisionBanner" class="alert alert-secondary">
+                        Genere una proyección para consultar el estado oficial de la comisión.
+                    </div>
                     <div class="alert alert-info">
                         <strong>Simulación de lectura.</strong> Aquí se muestran las exclusiones globales y las del período aplicadas a la mora. En esta fase no se crean, revocan ni eliminan registros.
+                    </div>
+                    <div id="proyExclusionesDecision" class="alert alert-secondary" style="display:none;"></div>
+                    <div id="proyDecisionHistoricaDetalle" style="display:none;border:1px solid #fde68a;border-radius:10px;overflow:hidden;margin-bottom:16px;">
+                        <div style="background:#fffbeb;padding:10px 14px;font-weight:800;color:#92400e;">
+                            <i class="fa fa-balance-scale mr-1"></i> Decisión aplicada sobre la cartera histórica
+                        </div>
+                        <div style="overflow-x:auto;">
+                            <table class="table table-sm mb-0">
+                                <tbody>
+                                    <tr>
+                                        <th style="width:24%;">Decisión</th>
+                                        <td id="proyDecisionDetalleDecision">—</td>
+                                        <th style="width:24%;">Versión</th>
+                                        <td id="proyDecisionDetalleVersion">—</td>
+                                    </tr>
+                                    <tr>
+                                        <th>Mora histórica potencial</th>
+                                        <td id="proyDecisionDetallePotencial">—</td>
+                                        <th>Mora histórica aplicada</th>
+                                        <td id="proyDecisionDetalleAplicada">—</td>
+                                    </tr>
+                                    <tr>
+                                        <th>Mora corriente aplicada</th>
+                                        <td id="proyDecisionDetalleCorriente">—</td>
+                                        <th>Registrada por</th>
+                                        <td id="proyDecisionDetalleUsuario">—</td>
+                                    </tr>
+                                    <tr>
+                                        <th>Fecha</th>
+                                        <td id="proyDecisionDetalleFecha">—</td>
+                                        <th>Motivo</th>
+                                        <td id="proyDecisionDetalleMotivo">—</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
                     </div>
                     <div id="proyExclusionesMoraEmpty" class="empty-state">
                         <i class="fa fa-ban"></i>
@@ -1090,7 +1136,11 @@ table.dataTable tbody td { font-size: 13px; vertical-align: middle; }
                             <div style="border:1px solid #e2e8f0;border-radius:10px;padding:16px;">
                                 <h6 style="font-weight:800;">Resultado preliminar del asesor</h6>
                                 <div class="d-flex justify-content-between"><span>Comisión base</span><strong id="proyCierreComisionBase">L. 0.00</strong></div>
-                                <div class="d-flex justify-content-between"><span>Deuda + mora considerada</span><strong id="proyCierreCargo">Pendiente</strong></div>
+                                <div class="d-flex justify-content-between"><span>Deuda anterior</span><strong id="proyCierreDeudaAnterior">Pendiente</strong></div>
+                                <div class="d-flex justify-content-between"><span>Mora histórica potencial</span><strong id="proyCierreMoraHistoricaPotencial">Pendiente</strong></div>
+                                <div class="d-flex justify-content-between"><span>Mora histórica aplicada</span><strong id="proyCierreMoraHistoricaAplicada">Pendiente</strong></div>
+                                <div class="d-flex justify-content-between"><span>Mora corriente aplicada</span><strong id="proyCierreMoraCorriente">Pendiente</strong></div>
+                                <div class="d-flex justify-content-between"><span>Total deuda + mora aplicada</span><strong id="proyCierreCargo">Pendiente</strong></div>
                                 <hr>
                                 <div class="d-flex justify-content-between"><span>Comisión a pagar</span><strong id="proyCierreComisionFinal">Pendiente</strong></div>
                                 <div class="d-flex justify-content-between"><span>Saldo a trasladar</span><strong id="proyCierrePendiente">Pendiente</strong></div>

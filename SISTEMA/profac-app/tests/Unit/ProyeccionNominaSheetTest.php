@@ -34,12 +34,22 @@ class ProyeccionNominaSheetTest extends TestCase
                 ['mes_label' => 'diciembre 2026', 'cantidad' => 2, 'total' => 8000.00],
             ],
             12000.00,
-            'Usuario Prueba'
+            'Usuario Prueba',
+            [
+                'deuda_anterior' => 25.00,
+                'mora_historica_aplicada' => 200.00,
+                'mora_corriente_aplicada' => 10.00,
+                'total_deuda_mora' => 235.00,
+                'deduccion_mora_aplicada' => 235.00,
+                'comision_a_pagar' => 21.50,
+                'saldo_a_trasladar' => 0.00,
+            ],
+            'PRELIMINAR GUARDADA'
         );
 
         $rows = $sheet->array();
 
-        $this->assertCount(25, $rows);
+        $this->assertCount(32, $rows);
         foreach ($rows as $row) {
             $this->assertCount(5, $row);
         }
@@ -61,13 +71,23 @@ class ProyeccionNominaSheetTest extends TestCase
         $this->assertSame('Comisión Política Anterior', $rows[15][0]);
         $this->assertSame(80.00, $rows[15][2]);
         $this->assertSame('TOTAL COMISIÓN (ESCALA + POLÍTICA ANTERIOR)', $rows[16][0]);
-        $this->assertSame('DEDUCCION RETENCION EN LA FUENTE', $rows[17][0]);
-        $this->assertSame('TOTAL PROYECTADO NETO', $rows[18][0]);
-        $this->assertSame('Generado por: Usuario Prueba', $rows[19][0]);
-        $this->assertSame('Fecha generacion: 08/12/2026 10:00', $rows[19][2]);
-        $this->assertSame('Mes cobrado', $rows[21][0]);
-        $this->assertSame('Facturas de noviembre 2026 cobradas', $rows[22][0]);
-        $this->assertSame(['TOTAL COBROS', 3, 12000.00, '', ''], $rows[24]);
+        $this->assertSame(['DEUDA ANTERIOR DEL ASESOR', 'L', 25.0, '', ''], $rows[17]);
+        $this->assertSame(['MORA HISTÓRICA APLICADA', 'L', 200.0, '', ''], $rows[18]);
+        $this->assertSame(['MORA CORRIENTE APLICADA', 'L', 10.0, '', ''], $rows[19]);
+        $this->assertSame(['TOTAL DEUDA + MORA', 'L', 235.0, '', ''], $rows[20]);
+        $this->assertSame(['DEDUCCIÓN POR MORA GLOBAL APLICADA A LA COMISIÓN', 'L', 235.0, '', ''], $rows[21]);
+        $this->assertSame(['COMISIÓN DESPUÉS DE MORA GLOBAL', 'L', 21.5, '', ''], $rows[22]);
+        $this->assertSame('DEDUCCIÓN RETENCIÓN EN LA FUENTE', $rows[23][0]);
+        $this->assertSame('TOTAL A PAGAR', $rows[24][0]);
+        $this->assertSame(['SALDO DE MORA A TRASLADAR AL SIGUIENTE MES', 'L', 0.0, '', ''], $rows[25]);
+        $this->assertSame(
+            'ESTADO: PRELIMINAR GUARDADA  |  DESCARGADA POR: Usuario Prueba'
+                . '  |  FECHA: 08/12/2026 10:00',
+            $rows[26][0]
+        );
+        $this->assertSame('Mes cobrado', $rows[28][0]);
+        $this->assertSame('Facturas de noviembre 2026 cobradas', $rows[29][0]);
+        $this->assertSame(['TOTAL COBROS', 3, 12000.00, '', ''], $rows[31]);
     }
 
     public function test_nomina_projection_keeps_excel_safe_sheet_title(): void

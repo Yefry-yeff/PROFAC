@@ -172,6 +172,14 @@ class ConsolidadorProyeccionMoraTest extends TestCase
 
     public function test_blocks_missing_historical_decision_and_incomplete_inputs(): void
     {
+        app(GestorDecisionMoraHistorica::class)->registrar(
+            '2026-11-30',
+            1,
+            '2026-12-01',
+            ModelComisionMoraHistoricaDecision::DECISION_NO_INCORPORAR,
+            1,
+            'La decisión de noviembre no debe heredarse a diciembre.'
+        );
         $moraProcesada = $this->moraConExclusiones();
         $servicio = app(ConsolidadorProyeccionMora::class);
 

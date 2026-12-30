@@ -446,6 +446,52 @@ class ProyeccionesWorkflowViewTest extends TestCase
         );
     }
 
+    public function test_resumen_y_cierre_distinguen_decision_historica_de_exclusiones(): void
+    {
+        $blade = file_get_contents(resource_path(
+            'views/livewire/comisiones/escalado/reportes-comisiones-generales.blade.php'
+        ));
+        $javascript = file_get_contents(public_path(
+            'js/js_proyecto/comisiones/Escalado/reportesComisionesGenerales.js'
+        ));
+
+        foreach ([
+            'Penalización potencial este corte',
+            'Antes de la decisión sobre la cartera histórica',
+            'id="proyExclusionesDecision"',
+            'id="proyEstadoComisionBanner"',
+            'id="proyEstadoComisionResumen"',
+            'id="proyDecisionHistoricaDetalle"',
+            'Decisión aplicada sobre la cartera histórica',
+            'id="proyCierreMoraHistoricaPotencial"',
+            'id="proyCierreMoraHistoricaAplicada"',
+            'id="proyCierreMoraCorriente"',
+            'id="proyFlujoDescuentoMora"',
+            'Total deuda + mora aplicada',
+        ] as $contenido) {
+            $this->assertStringContainsString($contenido, $blade);
+        }
+
+        foreach ([
+            'No hay exclusiones globales ni del período',
+            'Esta decisión no es una exclusión',
+            'function renderEstadoOficialComision(proyeccion)',
+            'ESTADO: SIN GESTIONAR',
+            'ESTADO: PRELIMINAR GUARDADA',
+            'ESTADO: CERRADA',
+            'ESTADO: PAGADA',
+            'No aplicar la cartera histórica en este corte',
+            'La mora corriente del período sí se aplicará',
+            "simulacionUsuario.penalizacion_corriente_autorizada",
+            "decision.decision === 'incorporar'",
+            "addInput('fecha_corte'",
+            "addInput('fecha_corte_historico'",
+            "addInput('porcentaje'",
+        ] as $contenido) {
+            $this->assertStringContainsString($contenido, $javascript);
+        }
+    }
+
     public function test_generacion_muestra_progreso_real_y_paraleliza_calculos_independientes(): void
     {
         $javascript = file_get_contents(public_path(

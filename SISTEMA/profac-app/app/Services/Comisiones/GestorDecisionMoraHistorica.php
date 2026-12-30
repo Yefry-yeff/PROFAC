@@ -4,6 +4,7 @@ namespace App\Services\Comisiones;
 
 use App\Models\Comisiones\ModelComisionMoraHistoricaDecision;
 use App\Models\Comisiones\ModelComisionMoraHistoricaDecisionDetalle;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use RuntimeException;
@@ -71,20 +72,28 @@ class GestorDecisionMoraHistorica
             $hash
         ) {
             $fechaCorteHistorico = $calculo['parametros']['fecha_corte_historico'];
-            $ultima = ModelComisionMoraHistoricaDecision::query()
+            $periodo = substr($calculo['parametros']['fecha_corte'], 0, 7);
+            $ultimaDelPeriodo = $this->consultaPeriodo(
+                $periodo,
+                $fechaCorteHistorico
+            )
+                ->lockForUpdate()
+                ->orderByDesc('version')
+                ->first();
+            $ultimaDelCorte = ModelComisionMoraHistoricaDecision::query()
                 ->whereDate('fecha_corte_historico', $fechaCorteHistorico)
                 ->lockForUpdate()
                 ->orderByDesc('version')
                 ->first();
 
-            if ($ultima?->hash_snapshot === $hash) {
+            if ($ultimaDelPeriodo?->hash_snapshot === $hash) {
                 throw new RuntimeException(
                     'Ya existe una versión idéntica de la decisión histórica.'
                 );
             }
 
             $incorporar = $decision === ModelComisionMoraHistoricaDecision::DECISION_INCORPORAR;
-            $version = ($ultima?->version ?? 0) + 1;
+            $version = ($ultimaDelCorte?->version ?? 0) + 1;
             $asesores = collect($detalleHistorico)
                 ->pluck('asesor_id')
                 ->unique()
@@ -155,11 +164,32 @@ class GestorDecisionMoraHistorica
         }, 3);
     }
 
-    public function vigente(string $fechaCorteHistorico): ?ModelComisionMoraHistoricaDecision
+    public function vigente(
+        string $periodo,
+        string $fechaCorteHistorico
+    ): ?ModelComisionMoraHistoricaDecision
     {
-        return ModelComisionMoraHistoricaDecision::query()
-            ->whereDate('fecha_corte_historico', $fechaCorteHistorico)
+        return $this->consultaPeriodo($periodo, $fechaCorteHistorico)
             ->orderByDesc('version')
             ->first();
+    }
+
+    private function consultaPeriodo(string $periodo, string $fechaCorteHistorico)
+    {
+        if (!preg_match('/^\d{4}-\d{2}$/', $periodo)) {
+            throw new InvalidArgumentException('El período debe tener formato Y-m.');
+        }
+
+        $inicio = CarbonImmutable::createFromFormat('!Y-m', $periodo);
+        if (!$inicio || $inicio->format('Y-m') !== $periodo) {
+            throw new InvalidArgumentException('El período no es válido.');
+        }
+
+        return ModelComisionMoraHistoricaDecision::query()
+            ->whereBetween('fecha_corte_calculo', [
+                $inicio->startOfMonth()->toDateString(),
+                $inicio->endOfMonth()->toDateString(),
+            ])
+            ->whereDate('fecha_corte_historico', $fechaCorteHistorico);
     }
 }

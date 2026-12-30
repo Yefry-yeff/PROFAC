@@ -140,7 +140,7 @@ class DecisionMoraHistoricaTest extends TestCase
         $this->assertEquals(3.0, (float) $rechazada->penalizacion_potencial);
         $this->assertEquals(0.0, (float) $rechazada->penalizacion_incorporada);
         $this->assertTrue($rechazada->detalles->every('incorporada', false));
-        $this->assertSame(2, $gestor->vigente('2026-12-01')->version);
+        $this->assertSame(2, $gestor->vigente('2026-12', '2026-12-01')->version);
         $this->assertEquals(
             3.0,
             (float) ModelComisionMoraHistoricaDecision::findOrFail($incorporada->id)
@@ -166,6 +166,45 @@ class DecisionMoraHistoricaTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('versión idéntica');
         $gestor->registrar(...$argumentos);
+    }
+
+    public function test_historical_decision_is_valid_only_for_its_calculation_month(): void
+    {
+        $gestor = app(GestorDecisionMoraHistorica::class);
+
+        $noviembre = $gestor->registrar(
+            '2026-11-30',
+            1,
+            '2026-12-01',
+            ModelComisionMoraHistoricaDecision::DECISION_NO_INCORPORAR,
+            1,
+            'No aplicar la cartera histórica en noviembre.'
+        );
+
+        $this->assertSame(
+            $noviembre->id,
+            $gestor->vigente('2026-11', '2026-12-01')->id
+        );
+        $this->assertNull($gestor->vigente('2026-12', '2026-12-01'));
+
+        $diciembre = $gestor->registrar(
+            '2026-12-30',
+            1,
+            '2026-12-01',
+            ModelComisionMoraHistoricaDecision::DECISION_INCORPORAR,
+            1,
+            'Recalcular la cartera histórica en diciembre.'
+        );
+
+        $this->assertSame(2, $diciembre->version);
+        $this->assertSame(
+            $noviembre->id,
+            $gestor->vigente('2026-11', '2026-12-01')->id
+        );
+        $this->assertSame(
+            $diciembre->id,
+            $gestor->vigente('2026-12', '2026-12-01')->id
+        );
     }
 
     public function test_requires_valid_decision_user_and_reason(): void

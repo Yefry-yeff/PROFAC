@@ -27,8 +27,10 @@ class ProyeccionNominaSheet implements FromArray, WithTitle, WithEvents, WithStr
     protected array  $mesesCobrados;
     protected float  $totalCobrado;
     protected string $generadoPor;
+    protected array  $ajusteMora;
+    protected string $estadoOficial;
 
-    public function __construct(string $empleado, string $periodoLabel, int $totalFacturas, float $baseComisionable, float $comisionAsesor, float $comisionTeleasesor, float $comisionGestor, float $basePoliticaAnterior, float $comisionPoliticaAnterior, array $mesesCobrados, float $totalCobrado, string $generadoPor)
+    public function __construct(string $empleado, string $periodoLabel, int $totalFacturas, float $baseComisionable, float $comisionAsesor, float $comisionTeleasesor, float $comisionGestor, float $basePoliticaAnterior, float $comisionPoliticaAnterior, array $mesesCobrados, float $totalCobrado, string $generadoPor, array $ajusteMora = [], string $estadoOficial = 'SIN GESTIONAR')
     {
         $this->empleado                 = $empleado;
         $this->periodoLabel             = $periodoLabel;
@@ -42,6 +44,8 @@ class ProyeccionNominaSheet implements FromArray, WithTitle, WithEvents, WithStr
         $this->mesesCobrados            = $mesesCobrados;
         $this->totalCobrado             = $totalCobrado;
         $this->generadoPor              = $generadoPor;
+        $this->ajusteMora               = $ajusteMora;
+        $this->estadoOficial            = $estadoOficial;
     }
 
     public function title(): string
@@ -57,6 +61,18 @@ class ProyeccionNominaSheet implements FromArray, WithTitle, WithEvents, WithStr
         $periodoUpper = mb_strtoupper($this->periodoLabel, 'UTF-8');
         $empleadoUp   = mb_strtoupper($this->empleado, 'UTF-8');
         $ahora        = now()->format('d/m/Y H:i');
+        $deudaAnterior = (float) ($this->ajusteMora['deuda_anterior'] ?? 0);
+        $moraHistorica = (float) ($this->ajusteMora['mora_historica_aplicada'] ?? 0);
+        $moraCorriente = (float) ($this->ajusteMora['mora_corriente_aplicada'] ?? 0);
+        $totalDeudaMora = (float) ($this->ajusteMora['total_deuda_mora'] ?? 0);
+        $deduccionMora = (float) ($this->ajusteMora['deduccion_mora_aplicada'] ?? 0);
+        $comisionPagar = (float) ($this->ajusteMora['comision_a_pagar'] ?? (
+            $this->comisionAsesor
+            + $this->comisionTeleasesor
+            + $this->comisionGestor
+            + $this->comisionPoliticaAnterior
+        ));
+        $saldoTrasladar = (float) ($this->ajusteMora['saldo_a_trasladar'] ?? 0);
 
         $rows   = [];
         $rows[] = ['DISTRIBUCIONES VALENCIA', '', '', '', ''];
@@ -76,11 +92,26 @@ class ProyeccionNominaSheet implements FromArray, WithTitle, WithEvents, WithStr
         $rows[] = ['BASE COMISIONABLE POLÍTICA ANTERIOR ' . $periodoUpper, 'L', $this->basePoliticaAnterior, '', ''];  // R15
         $rows[] = ['Comisión Política Anterior', 'L', $this->comisionPoliticaAnterior, '', ''];         // R16
         $rows[] = ['TOTAL COMISIÓN (ESCALA + POLÍTICA ANTERIOR)', 'L', 0.0, '', ''];                    // R17 =C14+C16
-        $rows[] = ['DEDUCCION RETENCION EN LA FUENTE', 'L', '', '', ''];                                // R18 vacío, usuario llena
-        $rows[] = ['TOTAL PROYECTADO NETO', 'L', 0.0, '', ''];                                         // R19 =C17-C18
-        $rows[] = ['Generado por: ' . $this->generadoPor, '', 'Fecha generacion: ' . $ahora, '', ''];  // R20
-        $rows[] = ['FACTURAS POR MES EN ' . $periodoUpper, '', '', '', ''];                             // R21
-        $rows[] = ['Mes cobrado', 'Cantidad de facturas', 'Total cobrado (L.)', '', ''];                // R22
+        $rows[] = ['DEUDA ANTERIOR DEL ASESOR', 'L', $deudaAnterior, '', ''];                            // R18
+        $rows[] = ['MORA HISTÓRICA APLICADA', 'L', $moraHistorica, '', ''];                              // R19
+        $rows[] = ['MORA CORRIENTE APLICADA', 'L', $moraCorriente, '', ''];                              // R20
+        $rows[] = ['TOTAL DEUDA + MORA', 'L', $totalDeudaMora, '', ''];                                 // R21
+        $rows[] = ['DEDUCCIÓN POR MORA GLOBAL APLICADA A LA COMISIÓN', 'L', $deduccionMora, '', ''];     // R22
+        $rows[] = ['COMISIÓN DESPUÉS DE MORA GLOBAL', 'L', $comisionPagar, '', ''];                      // R23
+        $rows[] = ['DEDUCCIÓN RETENCIÓN EN LA FUENTE', 'L', '', '', ''];                                // R24
+        $rows[] = ['TOTAL A PAGAR', 'L', 0.0, '', ''];                                                  // R25 =MAX(C23-C24,0)
+        $rows[] = ['SALDO DE MORA A TRASLADAR AL SIGUIENTE MES', 'L', $saldoTrasladar, '', ''];          // R26
+        $rows[] = [
+            'ESTADO: ' . $this->estadoOficial
+                . '  |  DESCARGADA POR: ' . $this->generadoPor
+                . '  |  FECHA: ' . $ahora,
+            '',
+            '',
+            '',
+            '',
+        ];                                                                                              // R27
+        $rows[] = ['FACTURAS POR MES EN ' . $periodoUpper, '', '', '', ''];                             // R28
+        $rows[] = ['Mes cobrado', 'Cantidad de facturas', 'Total cobrado (L.)', '', ''];                // R29
 
         foreach ($this->mesesCobrados as $mes) {
             $mesLabel = (string) ($mes['mes_label'] ?? '');
@@ -108,13 +139,11 @@ class ProyeccionNominaSheet implements FromArray, WithTitle, WithEvents, WithStr
                 $sheet->mergeCells('A7:E7');
                 $sheet->mergeCells('A8:E8');
                 $sheet->mergeCells('A9:E9');
-                // R10–R19: col C:E merged
-                foreach (range(10, 19) as $r) { $sheet->mergeCells("C{$r}:E{$r}"); }
-                $sheet->mergeCells('A20:B20');
-                $sheet->mergeCells('C20:E20');
-                $sheet->mergeCells('A21:E21');
-                $sheet->mergeCells('C22:E22');
-                for ($r = 23; $r <= $lastRow; $r++) { $sheet->mergeCells("C{$r}:E{$r}"); }
+                foreach (range(10, 26) as $r) { $sheet->mergeCells("C{$r}:E{$r}"); }
+                $sheet->mergeCells('A27:E27');
+                $sheet->mergeCells('A28:E28');
+                $sheet->mergeCells('C29:E29');
+                for ($r = 30; $r <= $lastRow; $r++) { $sheet->mergeCells("C{$r}:E{$r}"); }
 
                 $sheet->getStyle('A1:E5')->applyFromArray([
                     'font' => ['bold' => true, 'size' => 13, 'color' => ['rgb' => '0F172A']],
@@ -127,8 +156,8 @@ class ProyeccionNominaSheet implements FromArray, WithTitle, WithEvents, WithStr
                 $sheet->getStyle('A5:E5')->getBorders()->getBottom()->setBorderStyle(Border::BORDER_MEDIUM);
                 $sheet->getStyle('A5:E5')->getBorders()->getBottom()->getColor()->setRGB('CBD5E1');
 
-                // Bloque naranja R7-R20
-                $sheet->getStyle('A7:E20')->applyFromArray([
+                // Bloque naranja R7-R27
+                $sheet->getStyle('A7:E27')->applyFromArray([
                     'font'    => ['bold' => true, 'size' => 10, 'color' => ['rgb' => 'FFFFFF']],
                     'fill'    => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'E97824']],
                     'borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => '9A3412']]],
@@ -182,48 +211,57 @@ class ProyeccionNominaSheet implements FromArray, WithTitle, WithEvents, WithStr
                 $sheet->getStyle('C17')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
                 $sheet->setCellValue('C17', '=C14+C16');
 
-                // R18: DEDUCCION — celda vacía editable
-                $sheet->getStyle('C18:E18')->applyFromArray([
+                $sheet->getStyle('C18:E23')->getNumberFormat()->setFormatCode('"L "#,##0.00');
+                $sheet->getStyle('A21:E23')->applyFromArray([
+                    'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'FEE2E2']],
+                    'font' => ['bold' => true, 'color' => ['rgb' => '7F1D1D']],
+                ]);
+
+                // R24: retención en la fuente editable
+                $sheet->getStyle('C24:E24')->applyFromArray([
                     'fill'    => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'FFFBEB']],
                     'font'    => ['bold' => false, 'size' => 11, 'color' => ['rgb' => '1E293B']],
                     'borders' => ['allBorders' => ['borderStyle' => Border::BORDER_MEDIUM, 'color' => ['rgb' => 'F59E0B']]],
                 ]);
-                $sheet->getStyle('C18:E18')->getNumberFormat()->setFormatCode('"L "#,##0.00');
-                $sheet->setCellValue('C18', '');
+                $sheet->getStyle('C24:E24')->getNumberFormat()->setFormatCode('"L "#,##0.00');
+                $sheet->setCellValue('C24', '');
 
-                // R19: TOTAL PROYECTADO NETO = C17-C18
-                $sheet->getStyle('A19:E19')->applyFromArray([
+                // R25: total a pagar después de retención en la fuente
+                $sheet->getStyle('A25:E25')->applyFromArray([
                     'font'    => ['bold' => true, 'size' => 12, 'color' => ['rgb' => '0F172A']],
                     'fill'    => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'F3F4F6']],
                     'borders' => ['allBorders' => ['borderStyle' => Border::BORDER_MEDIUM, 'color' => ['rgb' => '9A3412']]],
                 ]);
-                $sheet->getStyle('A19')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT);
-                $sheet->getStyle('B19')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-                $sheet->getStyle('C19:E19')->getNumberFormat()->setFormatCode('"L "#,##0.00');
-                $sheet->getStyle('C19')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
-                $sheet->setCellValue('C19', '=C17-C18');
-
-                // R20: generado por
-                $sheet->getStyle('A20:E20')->applyFromArray([
-                    'font'    => ['italic' => true, 'size' => 9, 'color' => ['rgb' => '64748B']],
-                    'fill'    => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'F1F5F9']],
-                    'borders' => ['bottom' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => 'CBD5E1']]],
+                $sheet->getStyle('C25:E26')->getNumberFormat()->setFormatCode('"L "#,##0.00');
+                $sheet->setCellValue('C25', '=MAX(C23-C24,0)');
+                $sheet->getStyle('A26:E26')->applyFromArray([
+                    'font' => ['bold' => true, 'color' => ['rgb' => '991B1B']],
+                    'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'FECACA']],
                 ]);
-                // R21: encabezado meses
-                $sheet->getStyle('A21:E21')->applyFromArray([
+
+                // R27: estado oficial protegido
+                $sheet->getStyle('A27:E27')->applyFromArray([
+                    'font' => ['bold' => true, 'size' => 11, 'color' => ['rgb' => 'FFFFFF']],
+                    'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => '166534']],
+                    'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER],
+                    'borders' => ['allBorders' => ['borderStyle' => Border::BORDER_MEDIUM, 'color' => ['rgb' => '14532D']]],
+                ]);
+
+                // R28: encabezado meses
+                $sheet->getStyle('A28:E28')->applyFromArray([
                     'font'      => ['bold' => true, 'size' => 11, 'color' => ['rgb' => 'FFFFFF']],
                     'fill'      => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => '1E293B']],
                     'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_CENTER],
                 ]);
-                // R22: cabecera tabla
-                $sheet->getStyle('A22:E22')->applyFromArray([
+                // R29: cabecera tabla
+                $sheet->getStyle('A29:E29')->applyFromArray([
                     'font'      => ['bold' => true, 'size' => 10, 'color' => ['rgb' => '0F172A']],
                     'fill'      => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'E2E8F0']],
                     'borders'   => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => 'CBD5E1']]],
                     'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_CENTER],
                 ]);
                 // Filas de datos meses
-                for ($r = 23; $r <= $lastRow - 1; $r++) {
+                for ($r = 30; $r <= $lastRow - 1; $r++) {
                     $bg = ($r % 2 === 0) ? 'F8FAFC' : 'FFFFFF';
                     $sheet->getStyle("A{$r}:E{$r}")->applyFromArray(['fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => $bg]], 'borders' => ['allBorders' => ['borderStyle' => Border::BORDER_HAIR, 'color' => ['rgb' => 'E2E8F0']]]]);
                     $sheet->getStyle("C{$r}:E{$r}")->getNumberFormat()->setFormatCode('"L "#,##0.00');
@@ -262,6 +300,14 @@ class ProyeccionNominaSheet implements FromArray, WithTitle, WithEvents, WithStr
                 $sheet->getRowDimension(15)->setRowHeight(26);
                 $sheet->getRowDimension(17)->setRowHeight(24);
                 $sheet->getRowDimension(18)->setRowHeight(22);
+                $sheet->getRowDimension(27)->setRowHeight(24);
+                $sheet->getStyle('C24')->getProtection()->setLocked(false);
+                $sheet->getProtection()
+                    ->setPassword(hash(
+                        'sha256',
+                        $this->empleado . '|' . $this->periodoLabel . '|' . $this->estadoOficial
+                    ))
+                    ->setSheet(true);
                 $sheet->unfreezePane();
                 $sheet->setSelectedCell('A1');
                 $sheet->getSheetView()->setZoomScale(80);

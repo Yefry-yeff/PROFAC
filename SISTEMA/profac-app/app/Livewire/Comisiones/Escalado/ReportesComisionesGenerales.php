@@ -23,6 +23,7 @@ use App\Models\Comisiones\ModelComisionPeriodo;
 use App\Services\Comisiones\GeneradorFacturasComision;
 use App\Services\Comisiones\AplicadorRetencionesMora;
 use App\Services\Comisiones\CalculadorMoraGlobalComisiones;
+use App\Services\Comisiones\ConsolidadorProyeccionMora;
 use App\Services\Comisiones\CuentaCorrienteAsesor;
 use App\Services\Comisiones\DetectorCambiosProyeccionOficial;
 use App\Services\Comisiones\GestorBorradorComisionCompleto;
@@ -2363,10 +2364,10 @@ class ReportesComisionesGenerales extends Component
             $usuarioId > 0 ? $usuarioId : null
         );
         $mora = app(GestorExclusionesMora::class)->aplicar($mora, $periodo);
-        $decision = ModelComisionMoraHistoricaDecision::query()
-            ->whereDate('fecha_corte_historico', $datos['fecha_corte_historico'])
-            ->orderByDesc('version')
-            ->first();
+        $decision = app(GestorDecisionMoraHistorica::class)->vigente(
+            $periodo,
+            $datos['fecha_corte_historico']
+        );
         $exclusiones = ModelComisionMoraExclusion::query()
             ->where(function ($query) use ($periodo) {
                 $query->where('alcance', ModelComisionMoraExclusion::ALCANCE_GLOBAL)
@@ -4806,6 +4807,11 @@ class ReportesComisionesGenerales extends Component
         $usuarioId   = (int) $request->input('usuario_id', 0);
         $rolIdFiltro = (int) $request->input('rol_id', 0);
         $generadoPor = Auth::user()->name ?? 'Sistema';
+        $parametrosMora = $request->validate([
+            'fecha_corte' => ['required', 'date_format:Y-m-d'],
+            'fecha_corte_historico' => ['required', 'date_format:Y-m-d'],
+            'porcentaje' => ['required', 'numeric', 'gt:0', 'max:100'],
+        ]);
 
         // Nombre del empleado
         $empleado = 'Usuario';
@@ -5036,6 +5042,68 @@ class ReportesComisionesGenerales extends Component
             $totalFacturas = array_sum(array_column($mesesCobrados, 'cantidad'));
         }
 
+        $estadoUsuario = (int) DB::table('users')
+            ->where('id', $usuarioId)
+            ->value('estado_id') === 1
+                ? 'activo'
+                : 'inactivo';
+        $oficial = ProyeccionOficial::consolidar(
+            $filas,
+            [$usuarioId => round($comisionPoliticaAnterior, 4)],
+            [$usuarioId => $estadoUsuario]
+        );
+        $periodoMora = substr($parametrosMora['fecha_corte'], 0, 7);
+        $proyeccionGuardada = ModelComisionProyeccionPeriodo::query()
+            ->whereDate('periodo', $periodoMora . '-01')
+            ->whereDate('fecha_inicio', $fi)
+            ->whereDate('fecha_fin', $ff)
+            ->where('es_version_activa', true)
+            ->with([
+                'asesoresResumen' => fn ($query) => $query
+                    ->where('asesor_id', $usuarioId),
+                'cierre',
+            ])
+            ->orderByDesc('version')
+            ->get()
+            ->first(fn ($proyeccion) => (int) data_get(
+                $proyeccion->filtros,
+                'usuario_id',
+                0
+            ) === $usuarioId);
+        $resumenGuardado = $proyeccionGuardada?->asesoresResumen->first();
+
+        if ($resumenGuardado) {
+            $resultadoNomina = $resumenGuardado->toArray();
+        } else {
+            $mora = app(CalculadorMoraGlobalComisiones::class)->calcular(
+                $parametrosMora['fecha_corte'],
+                (float) $parametrosMora['porcentaje'],
+                $parametrosMora['fecha_corte_historico'],
+                $usuarioId
+            );
+            $mora = app(GestorExclusionesMora::class)->aplicar($mora, $periodoMora);
+            $consolidado = app(ConsolidadorProyeccionMora::class)->consolidar(
+                $oficial,
+                $mora,
+                $periodoMora,
+                $usuarioId
+            );
+            $resultadoNomina = collect($consolidado['por_asesor'] ?? [])
+                ->firstWhere('asesor_id', $usuarioId);
+        }
+        if (!$resultadoNomina) {
+            abort(409, 'No fue posible consolidar la nómina oficial del asesor seleccionado.');
+        }
+        $estadoNomina = 'SIN GESTIONAR';
+        if ($proyeccionGuardada) {
+            $estadoNomina = $proyeccionGuardada->estado === 'cerrada'
+                ? 'CERRADA'
+                : 'PRELIMINAR GUARDADA';
+            if ($proyeccionGuardada->cierre?->fecha_pago) {
+                $estadoNomina = 'PAGADA';
+            }
+        }
+
         $nominaSheet = new ProyeccionNominaSheet(
             $empleado,
             $periodoLabel,
@@ -5048,7 +5116,23 @@ class ReportesComisionesGenerales extends Component
             $comisionPoliticaAnterior,
             $mesesCobrados,
             $totalCobrado,
-            $generadoPor
+            $generadoPor,
+            [
+                'deuda_anterior' => (float) $resultadoNomina['deuda_anterior'],
+                'mora_historica_aplicada' => (float) $resultadoNomina[
+                    'penalizacion_historica_autorizada'
+                ],
+                'mora_corriente_aplicada' => round(
+                    (float) $resultadoNomina['penalizacion_corriente']
+                    + (float) $resultadoNomina['penalizacion_sin_clasificar'],
+                    2
+                ),
+                'total_deuda_mora' => (float) $resultadoNomina['total_por_descontar'],
+                'deduccion_mora_aplicada' => (float) $resultadoNomina['descuento_aplicado'],
+                'comision_a_pagar' => (float) $resultadoNomina['comision_final'],
+                'saldo_a_trasladar' => (float) $resultadoNomina['deuda_siguiente'],
+            ],
+            $estadoNomina
         );
 
         // ── Pestañas por rol (igual que Excel Proyectadas) ───────────────

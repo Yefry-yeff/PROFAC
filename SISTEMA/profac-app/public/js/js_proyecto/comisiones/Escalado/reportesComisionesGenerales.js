@@ -1205,6 +1205,7 @@ function renderMoraProyeccion(resp){
     var simulacionUsuario = resp.simulacion_usuario || {};
     var historialDeuda = Array.isArray(resp.historial_deuda_usuario)
         ? resp.historial_deuda_usuario : [];
+    var proyeccionOficial = resp.proyeccion_oficial || null;
 
     $('#proyMoraFacturas').text(resumen.facturas_vencidas || 0);
     $('#proyMoraSaldo').text(fmtMoney(resumen.saldo_mora_total || 0));
@@ -1304,9 +1305,94 @@ function renderMoraProyeccion(resp){
 
     $('#proyExclusionesMoraEmpty').toggle(!exclusiones.length);
     $('#proyExclusionesMoraWrap').toggle(!!exclusiones.length);
+    $('#proyExclusionesMoraEmpty p').text(
+        exclusiones.length
+            ? ''
+            : 'No hay exclusiones globales ni del período aplicadas a esta simulación.'
+    );
+    if(decision){
+        var decisionIncorpora = decision.decision === 'incorporar';
+        var historicaPotencial = parseFloat(
+            simulacionUsuario.penalizacion_historica_autorizable || 0
+        ) || 0;
+        var historicaAplicada = decisionIncorpora ? historicaPotencial : 0;
+        var corrienteAplicada = (
+            parseFloat(simulacionUsuario.penalizacion_corriente_autorizada || 0) || 0
+        ) + (
+            parseFloat(simulacionUsuario.penalizacion_sin_clasificar || 0) || 0
+        );
+        $('#proyExclusionesDecision')
+            .show()
+            .removeClass('alert-secondary alert-success alert-warning')
+            .addClass(decisionIncorpora ? 'alert-warning' : 'alert-success')
+            .html(
+                '<strong>Decisión sobre cartera histórica:</strong> '
+                + (decisionIncorpora
+                    ? 'se aplicará en este corte.'
+                    : 'no se aplicará en este corte.')
+                + ' Esta decisión no es una exclusión y por eso no aparece en la tabla de abajo.'
+            );
+        $('#proyDecisionHistoricaDetalle').show();
+        $('#proyDecisionDetalleDecision').html(
+            '<strong>'+(decisionIncorpora
+                ? 'Aplicar en este corte'
+                : 'No aplicar en este corte')+'</strong>'
+        );
+        $('#proyDecisionDetalleVersion').text('v'+(decision.version || 1));
+        $('#proyDecisionDetallePotencial').text(fmtMoney(historicaPotencial));
+        $('#proyDecisionDetalleAplicada').text(fmtMoney(historicaAplicada));
+        $('#proyDecisionDetalleCorriente').text(fmtMoney(corrienteAplicada));
+        $('#proyDecisionDetalleUsuario').text(decision.usuario_nombre || '—');
+        $('#proyDecisionDetalleFecha').text(decision.created_at || '—');
+        $('#proyDecisionDetalleMotivo').text(decision.motivo || '—');
+    }else{
+        $('#proyExclusionesDecision').hide().empty();
+        $('#proyDecisionHistoricaDetalle').hide();
+    }
+    renderEstadoOficialComision(proyeccionOficial);
     if(dtProyExclusionesMora){
         dtProyExclusionesMora.destroy();
         $('#dtProyExclusionesMora tbody').empty();
+    }
+
+    function renderEstadoOficialComision(proyeccion){
+        var $banner = $('#proyEstadoComisionBanner,#proyEstadoComisionResumen');
+        $banner.removeClass('alert-secondary alert-info alert-warning alert-success');
+
+        if(!proyeccion){
+            $banner.addClass('alert-secondary').html(
+                '<strong>ESTADO: SIN GESTIONAR.</strong> '
+                +'Esta simulación todavía no se ha guardado como comisión preliminar.'
+            );
+            return;
+        }
+
+        var cierre = proyeccion.cierre || null;
+        var pagada = !!(cierre && cierre.fecha_pago);
+        if(pagada){
+            $banner.addClass('alert-success').html(
+                '<strong><i class="fa fa-check-circle mr-1"></i> ESTADO: PAGADA.</strong> '
+                +'Versión '+esc(proyeccion.version || '—')
+                +', cerrada por '+esc(cierre.usuario_nombre || 'usuario autorizado')
+                +(cierre.fecha_pago ? '. Pago registrado el '+esc(cierre.fecha_pago) : '')+'.'
+            );
+            return;
+        }
+
+        if(proyeccion.estado === 'cerrada'){
+            $banner.addClass('alert-success').html(
+                '<strong><i class="fa fa-lock mr-1"></i> ESTADO: CERRADA.</strong> '
+                +'Versión '+esc(proyeccion.version || '—')
+                +'; la deuda y la comisión ya fueron aplicadas oficialmente. Pendiente de registrar el pago.'
+            );
+            return;
+        }
+
+        $banner.addClass('alert-warning').html(
+            '<strong><i class="fa fa-save mr-1"></i> ESTADO: PRELIMINAR GUARDADA.</strong> '
+            +'Versión '+esc(proyeccion.version || '—')
+            +'; todavía debe verificarse y cerrarse para aplicar oficialmente la comisión y la deuda.'
+        );
     }
     if(exclusiones.length){
         dtProyExclusionesMora = $('#dtProyExclusionesMora').DataTable({
@@ -1432,6 +1518,17 @@ function actualizarResumenFase10(){
     var penalizacion = simulacionUsuario.penalizacion_considerada;
     var deudaAnterior = parseFloat(simulacionUsuario.deuda_anterior || 0) || 0;
     var creditoAnterior = parseFloat(simulacionUsuario.credito_anterior || 0) || 0;
+    var moraHistoricaPotencial = parseFloat(
+        simulacionUsuario.penalizacion_historica_autorizable || 0
+    ) || 0;
+    var moraHistoricaAplicada = decision && decision.decision === 'incorporar'
+        ? moraHistoricaPotencial
+        : 0;
+    var moraCorrienteAplicada = (
+        parseFloat(simulacionUsuario.penalizacion_corriente_autorizada || 0) || 0
+    ) + (
+        parseFloat(simulacionUsuario.penalizacion_sin_clasificar || 0) || 0
+    );
     var resultado = null;
 
     if(tieneProyeccion && politicaLista && moraLista && penalizacion !== null && typeof penalizacion !== 'undefined'){
@@ -1441,6 +1538,7 @@ function actualizarResumenFase10(){
         var descuento = Math.min(comisionBase, deudaTotal);
         resultado = {
             cargo: deudaTotal,
+            descuento: descuento,
             comisionFinal: Math.max(comisionBase - descuento, 0),
             pendiente: Math.max(deudaTotal - descuento, 0)
         };
@@ -1448,9 +1546,24 @@ function actualizarResumenFase10(){
 
     $('#proyWorkflowSummary').toggle(tieneProyeccion);
     $('#proyFlujoComisionBase,#proyCierreComisionBase').text(fmtMoney(comisionBase));
-    $('#proyFlujoMora').text(moraLista ? fmtMoney(resumenMora.penalizacion_autorizada || 0) : 'Pendiente');
+    $('#proyFlujoMora').text(
+        moraLista
+            ? fmtMoney(resumenMora.penalizacion_autorizada || 0)
+            : 'Pendiente'
+    );
     $('#proyFlujoDeuda').text(moraLista ? fmtMoney(deudaAnterior) : 'Pendiente');
+    $('#proyCierreDeudaAnterior').text(moraLista ? fmtMoney(deudaAnterior) : 'Pendiente');
+    $('#proyCierreMoraHistoricaPotencial').text(
+        moraLista ? fmtMoney(moraHistoricaPotencial) : 'Pendiente'
+    );
+    $('#proyCierreMoraHistoricaAplicada').text(
+        moraLista && decision ? fmtMoney(moraHistoricaAplicada) : 'Pendiente'
+    );
+    $('#proyCierreMoraCorriente').text(
+        moraLista ? fmtMoney(moraCorrienteAplicada) : 'Pendiente'
+    );
     $('#proyFlujoComisionFinal,#proyCierreComisionFinal').text(resultado ? fmtMoney(resultado.comisionFinal) : 'Pendiente');
+    $('#proyFlujoDescuentoMora').text(resultado ? fmtMoney(resultado.descuento) : 'Pendiente');
     $('#proyCierreCargo').text(resultado ? fmtMoney(resultado.cargo) : 'Pendiente');
     $('#proyCierrePendiente').text(resultado ? fmtMoney(resultado.pendiente) : 'Pendiente');
 
@@ -1618,8 +1731,8 @@ function registrarDecisionHistorica(){
             +'<input type="radio" name="swalDecisionHistorica" value="no_incorporar" '
             +(!aplicarMarcada ? 'checked ' : '')
             +'style="margin-top:4px;flex:0 0 auto;">'
-            +'<span><strong style="display:block;color:#111827;">No aplicar en este corte</strong>'
-            +'<small style="color:#6b7280;">No afectará esta comisión. Las facturas seguirán vencidas y se recalcularán el próximo mes.</small></span>'
+            +'<span><strong style="display:block;color:#111827;">No aplicar la cartera histórica en este corte</strong>'
+            +'<small style="color:#6b7280;">La mora histórica no afectará esta comisión. La mora corriente del período sí se aplicará; las facturas vencidas seguirán en cartera y se recalcularán el próximo mes.</small></span>'
             +'</label>'
             +'<label for="swalMotivoHistorico" style="display:block;font-weight:700;'
             +'margin-bottom:8px;color:#374151;">Motivo de la decisión</label>'
@@ -2333,6 +2446,9 @@ function exportarProyeccionesNomina(){
     addInput('fechaFin',    filtros.fechaFin    || '');
     addInput('usuario_id',  filtros.usuario_id  || '');
     addInput('rol_id',      filtros.rol_id      || '');
+    addInput('fecha_corte', normalizeDateInput($('#proyFechaCorteMora').val() || filtros.fechaFin || ''));
+    addInput('fecha_corte_historico', normalizeDateInput($('#proyCorteHistorico').val() || ''));
+    addInput('porcentaje', parseFloat($('#proyPorcentajeMora').val() || 0));
     addInput('download_token', token);
 
     // Pasar totales de política anterior calculados en pantalla
