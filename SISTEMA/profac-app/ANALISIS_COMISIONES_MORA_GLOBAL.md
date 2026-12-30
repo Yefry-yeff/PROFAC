@@ -4013,3 +4013,160 @@ Estado de referencia antes de reemplazar la base local: las migraciones 000001 a
 figuran aplicadas en `profac_app`. La migración 000014 normalizó el preliminar activo de
 Erling Peralta para noviembre de 2026 como versión 1.
 
+### 28/12/2026 - Corrección de acceso a Proyección en `profac_app`
+
+Esta revisión reemplaza el estado de migraciones descrito en la referencia anterior cuando
+se trabaje con la copia local actual. No asumir que el historial de migraciones continúa
+sincronizado después de restaurar o importar una base de datos.
+
+#### Causa del error 403
+
+La aplicación local estaba conectada mediante `.env` a:
+
+```text
+DB_DATABASE=profac_app
+```
+
+En esa base:
+
+- existía y estaba activo el submenú padre `comisiones/general`;
+- el rol `1` era `Administrador` y tenía acceso al submenú padre;
+- no existía ninguna de las opciones hijas `comisiones/general/opcion/*`;
+- no había permisos `rol_submenu` para esas opciones;
+- la migración `2026_12_08_000010_separate_comision_workflow_permissions` figuraba
+  pendiente;
+- la tabla `comision_proyeccion_cierre`, las cuatro columnas de solicitud de reapertura
+  y su llave foránea ya existían, aunque la migración que las registra no figuraba en
+  `migrations`.
+
+La pantalla exige `ver-proyecciones` en el servidor y el botón Generar Proyección exige
+`simular-proyeccion`. Por eso contar únicamente con el permiso del submenú padre no evitaba
+el 403.
+
+#### Corrección realizada
+
+1. Se confirmó el estado real de `profac_app` y se inspeccionó la estructura antes de tocarla.
+2. Se creó un respaldo SQL completo de `profac_app` fuera del repositorio, antes de modificar
+   la base.
+3. Se hizo idempotente la parte estructural de la migración `000010`: comprueba cada columna
+   y la llave foránea antes de intentar crearlas. Así puede completar una base cuyo esquema
+   existe, pero cuyo historial de migraciones está incompleto.
+4. Se aplicó únicamente la migración requerida:
+
+   ```text
+   php artisan migrate --path=database/migrations/2026_12_08_000010_separate_comision_workflow_permissions.php --force
+   ```
+
+   No se ejecutó `php artisan migrate` general ni se aplicaron automáticamente las demás
+   migraciones pendientes.
+5. La migración creó las ocho opciones que administra y asignó cada una al rol Administrador
+   (`rol_id = 1`), incluido `ver-proyecciones` y `simular-proyeccion`.
+6. La migración quedó registrada como ejecutada en `profac_app`, lote 4.
+
+#### Validación posterior
+
+- Los 20 usuarios actuales con el rol Administrador muestran el submenú `comisiones/general`.
+- Los 20 tienen efectivos los permisos de ver y generar Proyección.
+- El componente de la pantalla renderiza correctamente para el usuario Administrador.
+- La prueba se realizó contra `profac_app`, no contra `profac_app_desarrollo`.
+
+#### Procedimiento para volver a subir esta base
+
+1. Exportar ahora la base local corregida `profac_app`; no reutilizar un respaldo anterior a
+   esta corrección ni exportar accidentalmente `profac_app_desarrollo`.
+2. Importar el respaldo en la base destinada a pruebas y confirmar que el Laravel remoto
+   apunta a esa base en su propio `.env`.
+3. Después de cambiar `.env` o restaurar una base, limpiar la configuración cacheada del
+   Laravel remoto con `php artisan config:clear` y volver a generar la caché si el servidor
+   usa `config:cache`.
+4. En el servidor, verificar que exista `comisiones/general/opcion/ver-proyecciones`, que
+   esté asignada a `rol_id = 1` y que el usuario autenticado tenga el rol Administrador.
+5. Confirmar con `php artisan migrate:status --path=database/migrations/2026_12_08_000010_separate_comision_workflow_permissions.php`.
+   Si la base restaurada tiene las opciones pero no registra la migración, ejecutar únicamente
+   ese `--path`; la migración ahora comprueba columnas y llave foránea antes de crearlas.
+6. No ejecutar migraciones generales sobre esta copia. Las migraciones antiguas pendientes
+   deben revisarse individualmente contra el esquema antes de aplicarse.
+
+Nota de validación: `--pretend` no representa correctamente las consultas de introspección
+`Schema::hasColumn()` de esta migración y puede mostrar `ALTER TABLE` aunque las columnas ya
+existan. Antes de aplicarla sobre una copia con historial incompleto, consultar el esquema
+real; no usar la salida de `--pretend` como única prueba de que esas columnas faltan.
+
+#### 28/12/2026 - Fechas efectivas de comisión faltantes en `profac_app`
+
+Después de corregir los permisos, la pantalla aún devolvía un error SQL al generar la
+proyección:
+
+```text
+Unknown column 'ap.fecha_comision_efectiva' in 'field list'
+```
+
+La causa era una diferencia de esquema en la misma base local `profac_app`: faltaban las
+columnas `fecha_evento_comision`, `fecha_comision_efectiva` y `origen_fecha_comision`, y la
+migración
+`2026_12_02_000001_add_effective_commission_dates_to_aplicacion_pagos` figuraba pendiente.
+La consulta de Proyecciones utiliza esas fechas para asignar correctamente las comisiones a
+su período efectivo.
+
+Antes de modificar la base se generó otro respaldo SQL completo de `profac_app`. Se simuló y
+aplicó únicamente esta migración:
+
+```text
+php artisan migrate --path=database/migrations/2026_12_02_000001_add_effective_commission_dates_to_aplicacion_pagos.php --force
+```
+
+No se ejecutaron migraciones generales ni se modificaron las fórmulas de comisión.
+
+Verificación posterior sobre la base real `profac_app`:
+
+- las tres columnas existen;
+- existe el índice `idx_ap_fecha_comision_efectiva`;
+- la migración figura ejecutada;
+- la proyección del 01/11/2026 al 30/11/2026 respondió HTTP 200;
+- resultado: 5,154 filas incluidas y 537 excluidas.
+
+Al exportar una copia para el servidor de pruebas, usar el respaldo actualizado de `profac_app`
+posterior a ambas correcciones. La copia debe incluir las opciones de permisos y la asignación
+al rol Administrador, la fila de la migración `000010`, las tres columnas de fechas efectivas,
+el índice y la fila de `2026_12_02_000001` en `migrations`. No subir una exportación anterior a
+estas dos reparaciones.
+
+#### Script de aplicación directa en servidor
+
+Después de subir al servidor las versiones actuales de ambas migraciones, respaldar la base y
+ejecutar desde la raíz del proyecto. El control inicial cancela la operación si Laravel no está
+conectado a `profac_app`.
+
+```bash
+set -e
+
+php artisan config:clear
+
+php artisan tinker --execute='
+if (DB::connection()->getDatabaseName() !== "profac_app") {
+    throw new RuntimeException("Base inesperada; se cancela la operación.");
+}
+echo "Base verificada: profac_app" . PHP_EOL;
+'
+
+php artisan migrate \
+  --path=database/migrations/2026_12_02_000001_add_effective_commission_dates_to_aplicacion_pagos.php \
+  --force
+
+php artisan migrate \
+  --path=database/migrations/2026_12_08_000010_separate_comision_workflow_permissions.php \
+  --force
+
+php artisan migrate:status \
+  --path=database/migrations/2026_12_02_000001_add_effective_commission_dates_to_aplicacion_pagos.php
+
+php artisan migrate:status \
+  --path=database/migrations/2026_12_08_000010_separate_comision_workflow_permissions.php
+```
+
+Ambas migraciones son idempotentes para columnas, índice y llave foránea existentes. No ejecutar
+`php artisan migrate` sin `--path`: el estado histórico de esta base puede mostrar otras
+migraciones pendientes que no forman parte de esta corrección. Si la verificación muestra que
+una migración ya figura `Ran` pero faltan sus objetos o permisos, detenerse y comparar el esquema
+antes de alterar manualmente la tabla `migrations`.
+

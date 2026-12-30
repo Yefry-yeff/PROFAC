@@ -10,19 +10,43 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('comision_proyeccion_cierre', function (Blueprint $table) {
-            $table->unsignedBigInteger('usuario_solicito_reapertura')
-                ->nullable()
-                ->after('fecha_pago');
-            $table->string('usuario_solicito_reapertura_nombre', 150)
-                ->nullable()
-                ->after('usuario_solicito_reapertura');
-            $table->text('observacion_solicitud_reapertura')
-                ->nullable()
-                ->after('usuario_solicito_reapertura_nombre');
-            $table->dateTime('fecha_solicitud_reapertura')
-                ->nullable()
-                ->after('observacion_solicitud_reapertura');
+        if (!Schema::hasColumn('comision_proyeccion_cierre', 'usuario_solicito_reapertura')) {
+            Schema::table('comision_proyeccion_cierre', function (Blueprint $table) {
+                $table->unsignedBigInteger('usuario_solicito_reapertura')
+                    ->nullable()
+                    ->after('fecha_pago');
+            });
+        }
+        if (!Schema::hasColumn('comision_proyeccion_cierre', 'usuario_solicito_reapertura_nombre')) {
+            Schema::table('comision_proyeccion_cierre', function (Blueprint $table) {
+                $table->string('usuario_solicito_reapertura_nombre', 150)
+                    ->nullable()
+                    ->after('usuario_solicito_reapertura');
+            });
+        }
+        if (!Schema::hasColumn('comision_proyeccion_cierre', 'observacion_solicitud_reapertura')) {
+            Schema::table('comision_proyeccion_cierre', function (Blueprint $table) {
+                $table->text('observacion_solicitud_reapertura')
+                    ->nullable()
+                    ->after('usuario_solicito_reapertura_nombre');
+            });
+        }
+        if (!Schema::hasColumn('comision_proyeccion_cierre', 'fecha_solicitud_reapertura')) {
+            Schema::table('comision_proyeccion_cierre', function (Blueprint $table) {
+                $table->dateTime('fecha_solicitud_reapertura')
+                    ->nullable()
+                    ->after('observacion_solicitud_reapertura');
+            });
+        }
+
+        $foreignKeyExists = DB::table('information_schema.KEY_COLUMN_USAGE')
+            ->where('TABLE_SCHEMA', DB::connection()->getDatabaseName())
+            ->where('TABLE_NAME', 'comision_proyeccion_cierre')
+            ->where('COLUMN_NAME', 'usuario_solicito_reapertura')
+            ->where('REFERENCED_TABLE_NAME', 'users')
+            ->exists();
+        if (!$foreignKeyExists) {
+            Schema::table('comision_proyeccion_cierre', function (Blueprint $table) {
             $table->foreign(
                 'usuario_solicito_reapertura',
                 'fk_proyeccion_cierre_usuario_solicito_reapertura'
@@ -30,7 +54,8 @@ return new class extends Migration
                 ->references('id')
                 ->on('users')
                 ->nullOnDelete();
-        });
+            });
+        }
 
         $padre = Schema::hasTable('sub_menu')
             ? DB::table('sub_menu')->where('url', SubMenu::URL_COMISIONES_GENERAL)->first()
