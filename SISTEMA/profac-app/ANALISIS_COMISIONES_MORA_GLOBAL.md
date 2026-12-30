@@ -4510,3 +4510,229 @@ interfaz. Las pruebas que requieren base de datos se ejecutaron únicamente sobr
 `profac_app_testing` o bases temporales protegidas, nunca sobre la copia operativa
 `profac_app`.
 
+#### 30/12/2026 - Auditoría y reparación de `profac_app_desarrollo`
+
+Se confirmó que la aplicación estaba conectada realmente a:
+
+```text
+DB_DATABASE=profac_app_desarrollo
+```
+
+La configuración de Laravel no estaba cacheada, por lo que el valor activo coincidía con el
+archivo `.env`.
+
+Antes de modificar la base se creó un respaldo SQL completo de `profac_app_desarrollo` fuera
+del repositorio. El respaldo terminó correctamente con un tamaño aproximado de 542 MB.
+
+La auditoría inicial encontró:
+
+- las 18 tablas del flujo oficial de Comisiones ya existían;
+- las 14 migraciones históricas de Comisiones no figuraban en `migrations`;
+- faltaban `fecha_evento_comision`, `fecha_comision_efectiva` y
+  `origen_fecha_comision` en `aplicacion_pagos`;
+- faltaba el índice `idx_ap_fecha_comision_efectiva`;
+- no existían las 14 opciones de Proyecciones en `sub_menu`;
+- por lo anterior, los usuarios Administrador no recibían los permisos de Proyecciones.
+
+No se ejecutó `REPARAR_FECHAS_EFECTIVAS_COMISION.sql`, porque ese archivo contiene
+`USE profac_app` y habría modificado una base diferente a la seleccionada.
+
+Se aplicó únicamente la migración oficial de fechas efectivas:
+
+```text
+2026_12_02_000001_add_effective_commission_dates_to_aplicacion_pagos
+```
+
+Quedó registrada en el lote 4. Se verificaron las tres columnas y el índice.
+
+También se creó y aplicó la migración idempotente:
+
+```text
+2026_12_30_124800_ensure_admin_commission_permissions
+```
+
+Esta migración:
+
+- exige que exista el submenú padre `comisiones/general`;
+- localiza el rol por el nombre `Administrador`;
+- asigna el submenú padre al rol;
+- crea las 14 opciones faltantes sin duplicarlas;
+- asigna las 14 opciones al rol Administrador;
+- sirve para usuarios actuales y futuros que reciban ese rol.
+
+La migración quedó registrada en el lote 5.
+
+Después se comparó el esquema existente con los objetos requeridos por las 14 migraciones
+históricas. Se comprobaron:
+
+- las 18 tablas;
+- las columnas de snapshot, verificación, cierre, pago, reapertura y versiones;
+- todos los índices esperados;
+- todas las llaves foráneas esperadas;
+- el índice único de versión por período y asesor;
+- ausencia de versiones duplicadas;
+- ausencia de más de una versión activa por período y asesor;
+- ausencia de movimientos con el tipo anterior `descuento_aplicado`.
+
+Como el esquema y la transformación de datos ya estaban materializados, las 14 migraciones
+históricas se registraron como baseline en el lote 6. Esto evita que Artisan intente volver a
+crear tablas y columnas existentes. No se ejecutó `php artisan migrate` general.
+
+Validación final en `profac_app_desarrollo`:
+
+```text
+Opciones esperadas:                   14
+Opciones existentes y activas:        14
+Opciones asignadas al Administrador:  14
+Usuarios Administrador comprobados:   20
+Usuarios con permisos faltantes:       0
+Revocaciones directas encontradas:     0
+```
+
+La proyección real de noviembre de 2026 respondió HTTP 200 sin errores SQL. Esta base no
+contenía proyecciones ni cierres guardados al momento de la revisión, por lo que el resultado
+del cálculo fue vacío, pero confirmó que la consulta completa puede ejecutarse con el esquema
+reparado.
+
+La suite focalizada se ejecutó contra `profac_app_testing`, no contra desarrollo:
+
+```text
+19 pruebas aprobadas
+186 aserciones
+```
+
+La primera ejecución de pruebas fue bloqueada correctamente por la protección de
+`tests/CreatesApplication.php` al detectar `profac_app_desarrollo`; luego se repitió con
+`DB_DATABASE=profac_app_testing`.
+
+##### Procedimiento exacto de ejecución
+
+###### Estado actual de `profac_app_desarrollo`
+
+No se debe ejecutar ninguna reparación adicional. Esta base ya tiene:
+
+- las columnas e índice de fechas efectivas;
+- la migración oficial de fechas efectivas registrada;
+- las 14 opciones de Proyecciones;
+- las 14 opciones asignadas al rol Administrador;
+- la migración de garantía de permisos registrada;
+- las 14 migraciones históricas de Comisiones registradas como baseline.
+
+No volver a ejecutar `REPARAR_FECHAS_EFECTIVAS_COMISION.sql` ni intentar aplicar manualmente
+las mismas columnas.
+
+###### Procedimiento para una nueva copia de base de datos
+
+1. Configurar `.env` con el nombre exacto de la base que se revisará:
+
+   ```text
+   DB_DATABASE=nombre_de_la_base
+   ```
+
+2. Limpiar la configuración de Laravel:
+
+   ```bash
+   php artisan config:clear
+   ```
+
+3. Confirmar la base real antes de modificarla:
+
+   ```bash
+   php artisan tinker --execute='
+   echo DB::connection()->getDatabaseName() . PHP_EOL;
+   '
+   ```
+
+4. Crear un respaldo SQL completo de esa base.
+
+5. Consultar el estado de las migraciones específicas:
+
+   ```bash
+   php artisan migrate:status \
+     --path=database/migrations/2026_12_02_000001_add_effective_commission_dates_to_aplicacion_pagos.php
+
+   php artisan migrate:status \
+     --path=database/migrations/2026_12_30_124800_ensure_admin_commission_permissions.php
+   ```
+
+6. Si la migración de fechas efectivas figura `Pending` y las tres columnas no existen,
+   ejecutar solamente:
+
+   ```bash
+   php artisan migrate \
+     --path=database/migrations/2026_12_02_000001_add_effective_commission_dates_to_aplicacion_pagos.php \
+     --force
+   ```
+
+7. Si la migración de permisos figura `Pending`, ejecutar:
+
+   ```bash
+   php artisan migrate \
+     --path=database/migrations/2026_12_30_124800_ensure_admin_commission_permissions.php \
+     --force
+   ```
+
+8. Verificar:
+
+   - las tres columnas de fechas efectivas;
+   - el índice `idx_ap_fecha_comision_efectiva`;
+   - el submenú padre `comisiones/general`;
+   - las 14 opciones `comisiones/general/opcion/*`;
+   - las 14 asignaciones en `rol_submenu` para el rol Administrador;
+   - ausencia de revocaciones directas para usuarios Administrador.
+
+9. Ejecutar las pruebas únicamente contra una base terminada en `_testing`:
+
+   ```bash
+   DB_DATABASE=profac_app_testing php artisan test \
+     --filter=ProyeccionesWorkflowViewTest
+   ```
+
+   En Windows PowerShell:
+
+   ```powershell
+   $env:DB_DATABASE = 'profac_app_testing'
+   php artisan test --filter=ProyeccionesWorkflowViewTest
+   ```
+
+###### Casos que requieren detenerse
+
+Detener el procedimiento y revisar el esquema antes de continuar si ocurre cualquiera de
+estos casos:
+
+- la migración figura `Ran`, pero falta alguna columna, índice, tabla u opción;
+- la migración figura `Pending`, pero sus tablas o columnas ya existen;
+- la base conectada no coincide con la indicada por el usuario;
+- no se pudo generar un respaldo;
+- existen versiones activas duplicadas para el mismo período y asesor;
+- algún usuario Administrador tiene una revocación directa de las opciones de Comisiones.
+
+Si las 18 tablas existen, pero las 14 migraciones históricas figuran `Pending`, no se deben
+ejecutar esas migraciones directamente porque intentarían volver a crear objetos existentes.
+Primero se debe comparar completamente el esquema, los índices, las llaves foráneas y las
+transformaciones de datos. Solo después de validar todos los objetos se pueden registrar como
+baseline en `migrations`.
+
+###### Comandos y archivos que no deben ejecutarse de forma general
+
+No ejecutar:
+
+```bash
+php artisan migrate
+```
+
+Este repositorio puede contener migraciones antiguas pendientes que no pertenecen a la
+reparación actual.
+
+Tampoco ejecutar `REPARAR_FECHAS_EFECTIVAS_COMISION.sql` sin revisar primero su instrucción
+`USE`. El archivo actualmente apunta a:
+
+```sql
+USE `profac_app`;
+```
+
+Por eso no corresponde a `profac_app_desarrollo`. El método recomendado es siempre la
+migración oficial con su `--path` exacto. El script SQL se reserva únicamente para una
+reparación manual extraordinaria, después de respaldar la base y cambiar explícitamente
+`USE` al nombre correcto.
+

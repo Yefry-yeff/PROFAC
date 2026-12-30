@@ -338,6 +338,36 @@ class ProyeccionesWorkflowViewTest extends TestCase
         );
     }
 
+    public function test_migracion_garantiza_todos_los_permisos_de_comisiones_al_administrador(): void
+    {
+        $migracion = file_get_contents(database_path(
+            'migrations/2026_12_30_124800_ensure_admin_commission_permissions.php'
+        ));
+
+        foreach ([
+            'OPCION_COMISIONES_VER_PROYECCIONES',
+            'OPCION_COMISIONES_SIMULAR_PROYECCION',
+            'OPCION_COMISIONES_CREAR_BORRADOR',
+            'OPCION_COMISIONES_EXCLUSIONES_PERIODO',
+            'OPCION_COMISIONES_EXCLUSIONES_GLOBALES',
+            'OPCION_COMISIONES_DECIDIR_MORA_HISTORICA',
+            'OPCION_COMISIONES_REVISAR_PROYECCION',
+            'OPCION_COMISIONES_AUTORIZAR_PROYECCION',
+            'OPCION_COMISIONES_CERRAR_PROYECCION',
+            'OPCION_COMISIONES_PAGAR_PROYECCION',
+            'OPCION_COMISIONES_SOLICITAR_REAPERTURA',
+            'OPCION_COMISIONES_REABRIR_PROYECCION',
+            'OPCION_COMISIONES_AJUSTAR_PROYECCION',
+            'OPCION_COMISIONES_VER_AUDITORIA',
+        ] as $permiso) {
+            $this->assertStringContainsString($permiso, $migracion);
+        }
+
+        $this->assertStringContainsString("where('nombre', 'Administrador')", $migracion);
+        $this->assertStringContainsString("'rol_submenu'", $migracion);
+        $this->assertStringContainsString('SubMenu::URL_COMISIONES_GENERAL', $migracion);
+    }
+
     public function test_decision_historica_permanece_sin_bloquear_el_cierre_directo(): void
     {
         $rutas = collect(app('router')->getRoutes()->getRoutes());
