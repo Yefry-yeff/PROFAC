@@ -4338,6 +4338,51 @@ De esta forma, cualquier usuario que tenga el rol Administrador recibe el conjun
 permisos del flujo. Se verificó en la base que las 14 comprobaciones de permiso fueran
 verdaderas.
 
+Para que el módulo funcione correctamente, el rol Administrador debe tener asignado primero el
+acceso al submenú padre:
+
+```text
+comisiones/general
+```
+
+También debe tener asignadas las siguientes 14 opciones:
+
+```text
+comisiones/general/opcion/ver-proyecciones
+comisiones/general/opcion/simular-proyeccion
+comisiones/general/opcion/crear-borrador
+comisiones/general/opcion/exclusiones-periodo
+comisiones/general/opcion/exclusiones-globales
+comisiones/general/opcion/decidir-mora-historica
+comisiones/general/opcion/revisar-proyeccion
+comisiones/general/opcion/autorizar-proyeccion
+comisiones/general/opcion/cerrar-proyeccion
+comisiones/general/opcion/pagar-proyeccion
+comisiones/general/opcion/solicitar-reapertura
+comisiones/general/opcion/reabrir-proyeccion
+comisiones/general/opcion/ajustar-proyeccion
+comisiones/general/opcion/ver-auditoria
+```
+
+Estos permisos cubren la consulta, simulación, creación de preliminares, administración de
+exclusiones, decisión mensual de mora histórica, revisión, autorización, cierre, pago,
+solicitud de reapertura, reapertura, ajustes y auditoría.
+
+La asignación debe realizarse en `rol_submenu` para el rol Administrador, no solamente como
+permiso directo de un usuario. Así, cualquier usuario actual o futuro que reciba dicho rol
+heredará automáticamente el flujo completo. Una excepción directa en `usuario_submenu` con
+`permitido = 0` revoca el permiso heredado, por lo que no deben existir revocaciones de estas
+opciones para usuarios Administrador si se espera acceso completo.
+
+Validación realizada sobre `profac_app` el 30/12/2026:
+
+- acceso padre asignado al rol Administrador;
+- 14 opciones existentes;
+- 14 opciones asignadas al rol Administrador;
+- 20 usuarios con el rol Administrador comprobados;
+- todos los usuarios comprobados recibieron 14 de 14 permisos;
+- no se encontraron revocaciones directas sobre estas opciones.
+
 #### Sincronización de la Nómina Proyectada con la comisión oficial
 
 La exportación mostraba inicialmente la comisión base completa, aun cuando la mora consumía
